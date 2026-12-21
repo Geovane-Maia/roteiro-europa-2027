@@ -124,6 +124,79 @@ h1, h2, h3, h4, p { margin: 0; }
   50% { box-shadow: 0 6px 22px rgba(47, 143, 91, .55); }
 }
 
+.btn-sync { background: var(--surface); }
+.btn-sync.is-on {
+  border-color: rgba(34, 197, 94, .55);
+  background: color-mix(in srgb, #22c55e 12%, var(--surface));
+  color: color-mix(in srgb, #15803d 70%, var(--ink));
+}
+[data-theme="dark"] .btn-sync.is-on { color: #86efac; }
+.btn-sync.is-syncing span { animation: syncBlink 1s ease-in-out infinite; }
+.btn-sync.is-error { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+@keyframes syncBlink { 50% { opacity: .45; } }
+
+.sync-panel { gap: .7rem; }
+.sync-body { display: flex; flex-direction: column; gap: .65rem; }
+.sync-text { font-size: .86rem; color: color-mix(in srgb, var(--ink) 80%, var(--muted)); }
+.sync-small { font-size: .78rem; color: var(--muted); }
+.sync-actions { display: flex; gap: .45rem; flex-wrap: wrap; }
+.sync-sep {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  font-size: .74rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.sync-sep::before, .sync-sep::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.sync-row { display: flex; gap: .45rem; flex-wrap: wrap; }
+.sync-row input {
+  flex: 1 1 170px;
+  min-width: 0;
+  padding: .55rem .75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.sync-row input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--glow); }
+.sync-code-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .55rem;
+  padding: .8rem;
+  border-radius: 16px;
+  background: var(--surface-2);
+  border: 1px dashed var(--line-strong);
+}
+.sync-qr {
+  width: 178px;
+  height: 178px;
+  padding: 6px;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, .12);
+}
+.sync-qr svg { width: 100%; height: 100%; display: block; }
+.sync-code {
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: .09em;
+  text-align: center;
+  word-break: break-word;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.sync-msg { font-size: .8rem; font-weight: 800; min-height: 1em; color: var(--muted); margin: 0; }
+.sync-msg.ok { color: #15803d; }
+[data-theme="dark"] .sync-msg.ok { color: #86efac; }
+.sync-msg.err { color: var(--danger); }
+
 /* ===================== Topo ===================== */
 .topbar {
   background: var(--header-bg);

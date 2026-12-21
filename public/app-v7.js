@@ -3,7 +3,14 @@
 
   const STORAGE_KEY = 'roteiro-viagem-v1';
   const THEME_KEY = 'roteiro-tema';
+  const SYNC_KEY = 'roteiro-sync-v1';
+  const API_BASE = 'https://roteiro-sync-api-k52vcg.freebuff.site';
+  const SYNC_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const RING_C = 2 * Math.PI * 52;
+
+  let sync = { code: '', status: 'off', lastSyncAt: 0 };
+  let syncPushTimer = null;
+  let syncBusy = false;
 
   const CATEGORIES = {
     hotel: { label: 'Hospedagem', icon: '🛏️', color: '#3b82f6' },
@@ -275,8 +282,9 @@
     }
   }
 
-  function saveState() {
-    state.savedAt = Date.now();
+  function saveState(touch) {
+    const isEdit = touch !== false;
+    if (isEdit) state.savedAt = Date.now();
     const payload = statePayload();
     let localOk = false;
     try {
@@ -290,6 +298,7 @@
       else updateSaveStatus(false);
     });
     updateSaveStatus(localOk);
+    if (isEdit && sync.code) scheduleSyncPush();
   }
 
   async function initStorage() {
@@ -341,9 +350,9 @@
   });
 
   // Salva ao esconder ou fechar a página (garante a última alteração).
-  window.addEventListener('pagehide', () => { if (state.savedAt) saveState(); });
+  window.addEventListener('pagehide', () => { if (state.savedAt) saveState(false); });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden' && state.savedAt) saveState();
+    if (document.visibilityState === 'hidden' && state.savedAt) saveState(false);
   });
 
   function activeTrip() {
@@ -1071,6 +1080,370 @@
     toast('Roteiro original restaurado');
   });
 
+  /* ---------- Sincronização entre aparelhos ---------- */
+  function fmtClock(ts) {
+    const d = new Date(ts);
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+
+  function generateSyncCode() {
+    const bytes = new Uint8Array(20);
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+    else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    let out = '';
+    for (let i = 0; i < bytes.length; i++) out += SYNC_ALPHABET[bytes[i] % SYNC_ALPHABET.length];
+    return out;
+  }
+
+  function parseCodeInput(value) {
+    return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 64);
+  }
+
+  function formatCode(code) {
+    return String(code || '').replace(/(.{4})/g, '$1 ').trim();
+  }
+
+  function syncLink() {
+    return location.origin + location.pathname + '?sync=' + sync.code;
+  }
+
+  function loadSyncConfig() {
+    try {
+      const raw = localStorage.getItem(SYNC_KEY);
+      if (raw) {
+        const cfg = JSON.parse(raw);
+        if (cfg && typeof cfg.code === 'string' && /^[A-Z0-9_-]{16,64}$/.test(cfg.code)) {
+          sync.code = cfg.code;
+          sync.lastSyncAt = Number(cfg.lastSyncAt) || 0;
+        }
+      }
+    } catch (e) { /* ignora */ }
+  }
+
+  function saveSyncConfig() {
+    const cfg = { code: sync.code, lastSyncAt: sync.lastSyncAt || 0 };
+    try { localStorage.setItem(SYNC_KEY, JSON.stringify(cfg)); } catch (e) { /* ignora */ }
+    idbSet('sync', cfg).catch(() => {});
+  }
+
+  function setSyncStatus(status) {
+    sync.status = status;
+    const btn = $('#btn-sync');
+    const label = $('#sync-label');
+    if (btn) {
+      btn.classList.toggle('is-on', status === 'synced' || status === 'syncing');
+      btn.classList.toggle('is-syncing', status === 'syncing');
+      btn.classList.toggle('is-error', status === 'offline' || status === 'error');
+    }
+    if (label) {
+      if (status === 'off') label.textContent = 'Sincronizar';
+      else if (status === 'syncing') label.textContent = 'Sincronizando...';
+      else if (status === 'synced') label.textContent = 'Sincronizado';
+      else if (status === 'offline') label.textContent = 'Sem conexão';
+      else label.textContent = 'Sincronizar';
+    }
+    updateSyncMsg();
+  }
+
+  function updateSyncMsg() {
+    const el = $('#sync-msg');
+    if (!el) return;
+    el.className = 'sync-msg';
+    if (!sync.code) { el.textContent = ''; return; }
+    if (sync.status === 'synced') {
+      el.textContent = '✓ Sincronizado' + (sync.lastSyncAt ? ' às ' + fmtClock(sync.lastSyncAt) : '');
+      el.classList.add('ok');
+    } else if (sync.status === 'syncing') {
+      el.textContent = '☁️ Sincronizando...';
+    } else if (sync.status === 'offline') {
+      el.textContent = 'Sem internet. Vai sincronizar quando a conexão voltar.';
+      el.classList.add('err');
+    } else if (sync.status === 'error') {
+      el.textContent = 'Não conseguiu sincronizar agora. Vou tentar de novo em instantes.';
+      el.classList.add('err');
+    }
+  }
+
+  async function syncPull() {
+    const res = await fetch(API_BASE + '/doc/' + encodeURIComponent(sync.code), {
+      method: 'GET',
+      headers: { 'Accept': 'application/json' },
+      cache: 'no-store'
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error('http ' + res.status);
+    return res.json();
+  }
+
+  async function syncPush() {
+    const res = await fetch(API_BASE + '/doc/' + encodeURIComponent(sync.code), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify({ payload: statePayload(), savedAt: state.savedAt })
+    });
+    if (res.status === 409) return { conflict: true, remote: await res.json() };
+    if (!res.ok) throw new Error('http ' + res.status);
+    return { ok: true };
+  }
+
+  function adoptRemote(remotePayload, remoteSavedAt) {
+    const norm = normalizeSaved(remotePayload);
+    if (!norm) return false;
+    state.trips = norm.trips;
+    state.done = norm.done;
+    if (!state.trips.some((t) => t.id === state.activeTripId)) {
+      state.activeTripId = state.trips.some((t) => t.id === norm.activeTripId) ? norm.activeTripId : state.trips[0].id;
+    }
+    state.query = '';
+    state.savedAt = Math.max(Number(remoteSavedAt) || 0, norm.savedAt || 0);
+    const payload = statePayload();
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(payload)); } catch (e) { /* ignora */ }
+    idbSet('state', payload).catch(() => {});
+    render();
+    updateSaveStatus(true);
+    return true;
+  }
+
+  async function syncNow(opts) {
+    if (!sync.code || syncBusy) return;
+    if (navigator.onLine === false) { setSyncStatus('offline'); return; }
+    syncBusy = true;
+    setSyncStatus('syncing');
+    try {
+      const remote = await syncPull();
+      if (!remote) {
+        if (state.savedAt > 0) {
+          const r = await syncPush();
+          if (r && r.conflict && r.remote) {
+            const rAt = Number(r.remote.savedAt) || 0;
+            if (rAt > (state.savedAt || 0)) adoptRemote(r.remote.payload, rAt);
+          }
+        }
+      } else {
+        const remoteAt = Number(remote.savedAt) || 0;
+        const localAt = state.savedAt || 0;
+        if (remoteAt > localAt) {
+          if (adoptRemote(remote.payload, remoteAt) && !(opts && opts.silent)) {
+            toast('☁️ Roteiro atualizado pelos outros aparelhos');
+          }
+        } else if (localAt > remoteAt) {
+          const r = await syncPush();
+          if (r && r.conflict && r.remote) {
+            const rAt = Number(r.remote.savedAt) || 0;
+            if (rAt > localAt) {
+              if (adoptRemote(r.remote.payload, rAt)) toast('☁️ Roteiro atualizado pelos outros aparelhos');
+            }
+          }
+        }
+      }
+      sync.lastSyncAt = Date.now();
+      saveSyncConfig();
+      setSyncStatus('synced');
+    } catch (err) {
+      setSyncStatus(navigator.onLine === false ? 'offline' : 'error');
+    } finally {
+      syncBusy = false;
+    }
+  }
+
+  function scheduleSyncPush() {
+    if (!sync.code) return;
+    if (syncPushTimer) clearTimeout(syncPushTimer);
+    syncPushTimer = setTimeout(() => { syncPushTimer = null; syncNow({ silent: true }); }, 700);
+  }
+
+  async function startSync() {
+    if (!sync.code) {
+      sync.code = generateSyncCode();
+      if (!state.savedAt) saveState();
+      saveSyncConfig();
+    }
+    renderSyncDialog();
+    await syncNow({ silent: true });
+    renderSyncDialog();
+    if (sync.status === 'synced') toast('☁️ Sincronização ativada. Escaneie o QR Code no celular');
+  }
+
+  async function joinSync(raw) {
+    const code = parseCodeInput(raw);
+    if (code.length < 16) {
+      setSyncMsgText('Código inválido. Confira o código e tente de novo.', 'err');
+      return;
+    }
+    sync.code = code;
+    saveSyncConfig();
+    renderSyncDialog();
+    setSyncStatus('syncing');
+    await syncNow({ silent: false });
+    renderSyncDialog();
+    if (sync.status === 'synced') toast('☁️ Aparelho conectado à sincronização');
+  }
+
+  function disableSync() {
+    sync.code = '';
+    sync.lastSyncAt = 0;
+    setSyncStatus('off');
+    try { localStorage.removeItem(SYNC_KEY); } catch (e) { /* ignora */ }
+    idbSet('sync', { code: '', lastSyncAt: 0 }).catch(() => {});
+    renderSyncDialog();
+    toast('Sincronização desativada neste aparelho');
+  }
+
+  function setSyncMsgText(text, cls) {
+    const el = $('#sync-msg');
+    if (!el) return;
+    el.className = 'sync-msg' + (cls ? ' ' + cls : '');
+    el.textContent = text;
+  }
+
+  function copyText(text) {
+    const fallback = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      } catch (e) { return false; }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(() => true).catch(() => fallback());
+    }
+    return Promise.resolve(fallback());
+  }
+
+  function renderSyncQr(container) {
+    if (!container) return;
+    if (typeof window.qrcode !== 'function') { container.innerHTML = ''; return; }
+    try {
+      const qr = window.qrcode(0, 'M');
+      qr.addData(syncLink());
+      qr.make();
+      container.innerHTML = qr.createSvgTag(4, 2);
+    } catch (e) { container.innerHTML = ''; }
+  }
+
+  function renderSyncDialog() {
+    const body = $('#sync-body');
+    if (!body) return;
+    if (!sync.code) {
+      body.innerHTML =
+        '<p class="sync-text">Ative a sincronização uma vez no computador e no celular. Depois, tudo o que você mudar em um aparelho aparece sozinho no outro, sem exportar nem importar.</p>' +
+        '<div class="sync-actions"><button type="button" class="btn btn-primary" data-sync="create">✨ Criar código de sincronização</button></div>' +
+        '<div class="sync-sep"><span>ou já tem um código?</span></div>' +
+        '<div class="sync-row">' +
+          '<input id="sync-code-input" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Cole o código aqui" maxlength="64" aria-label="Código de sincronização">' +
+          '<button type="button" class="btn btn-primary" data-sync="join">Conectar</button>' +
+        '</div>' +
+        '<p class="sync-text sync-small">O código funciona como uma senha do seu roteiro. Não compartilhe com outras pessoas.</p>';
+    } else {
+      body.innerHTML =
+        '<p class="sync-text">No celular, aponte a câmera para o QR Code (ou abra o link). O roteiro será sincronizado automaticamente.</p>' +
+        '<div class="sync-code-box">' +
+          '<div id="sync-qr" class="sync-qr" aria-label="QR Code do roteiro"></div>' +
+          '<span class="sync-code" id="sync-code-text">' + esc(formatCode(sync.code)) + '</span>' +
+        '</div>' +
+        '<p class="sync-text sync-small">No outro aparelho, toque em “☁️ Sincronizar”, cole o código e toque em “Conectar”. Guarde o código: ele é a única forma de reconectar.</p>' +
+        '<div class="sync-actions">' +
+          '<button type="button" class="btn" data-sync="copy">Copiar código</button>' +
+          '<button type="button" class="btn" data-sync="copylink">Copiar link</button>' +
+          '<button type="button" class="btn" data-sync="now">🔄 Sincronizar agora</button>' +
+        '</div>' +
+        '<div class="sync-actions">' +
+          '<button type="button" class="btn btn-ghost btn-small" data-sync="off">Desativar neste aparelho</button>' +
+        '</div>';
+      renderSyncQr($('#sync-qr'));
+    }
+    updateSyncMsg();
+  }
+
+  function initSyncUi() {
+    const btn = $('#btn-sync');
+    if (btn) {
+      btn.addEventListener('click', () => {
+        renderSyncDialog();
+        $('#sync-dialog').showModal();
+      });
+    }
+    const dlg = $('#sync-dialog');
+    if (!dlg) return;
+    dlg.addEventListener('click', async (e) => {
+      const actionBtn = e.target.closest('[data-sync]');
+      if (!actionBtn) return;
+      const action = actionBtn.dataset.sync;
+      if (action === 'create') {
+        await startSync();
+      } else if (action === 'join') {
+        const input = $('#sync-code-input');
+        await joinSync(input ? input.value : '');
+      } else if (action === 'copy') {
+        const ok = await copyText(formatCode(sync.code));
+        toast(ok ? 'Código copiado 📋' : 'Selecione o código e copie manualmente');
+      } else if (action === 'copylink') {
+        const ok = await copyText(syncLink());
+        toast(ok ? 'Link copiado 📋' : 'Selecione o link e copie manualmente');
+      } else if (action === 'now') {
+        await syncNow({ silent: false });
+        toast(sync.status === 'synced' ? 'Sincronizado ✓' : 'Vou tentar de novo em instantes');
+      } else if (action === 'off') {
+        if (window.confirm('Desativar a sincronização neste aparelho? O roteiro continua salvo aqui.')) disableSync();
+      }
+    });
+    dlg.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target && e.target.id === 'sync-code-input') {
+        e.preventDefault();
+        joinSync(e.target.value);
+      }
+    });
+  }
+
+  async function initSync() {
+    initSyncUi();
+    loadSyncConfig();
+    if (!sync.code) {
+      try {
+        const cfg = await idbGet('sync');
+        if (cfg && typeof cfg.code === 'string' && cfg.code) {
+          sync.code = cfg.code;
+          sync.lastSyncAt = Number(cfg.lastSyncAt) || 0;
+          try { localStorage.setItem(SYNC_KEY, JSON.stringify({ code: sync.code, lastSyncAt: sync.lastSyncAt })); } catch (e) { /* ignora */ }
+        }
+      } catch (e) { /* sem backup de config */ }
+    }
+
+    let fromUrl = '';
+    try {
+      const sp = new URLSearchParams(location.search);
+      if (sp.get('sync')) fromUrl = sp.get('sync');
+      else if (location.hash.indexOf('#sync=') === 0) fromUrl = decodeURIComponent(location.hash.slice(6));
+    } catch (e) { /* ignora */ }
+
+    if (fromUrl) {
+      try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignora */ }
+      await joinSync(fromUrl);
+    } else if (sync.code) {
+      setSyncStatus('syncing');
+      await syncNow({ silent: true });
+    } else {
+      setSyncStatus('off');
+    }
+
+    window.addEventListener('online', () => { if (sync.code) syncNow({ silent: true }); });
+    window.addEventListener('offline', () => { if (sync.code) setSyncStatus('offline'); });
+    window.addEventListener('focus', () => { if (sync.code) syncNow({ silent: true }); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && sync.code) syncNow({ silent: true });
+    });
+    setInterval(() => {
+      if (sync.code && document.visibilityState === 'visible') syncNow({ silent: true });
+    }, 20000);
+  }
+
   /* ---------- Instalação (PWA) ---------- */
   let deferredPrompt = null;
 
@@ -1169,4 +1542,5 @@
   initStorage();
   initInstall();
   initServiceWorker();
+  initSync();
 })();

@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
   <header class="topbar">
@@ -33,6 +33,7 @@
       <div class="toolbar">
         <button id="btn-add-trip" class="btn btn-primary" type="button">+ Nova viagem</button>
         <button id="btn-install" class="btn btn-install" type="button" hidden>📲 Instalar app</button>
+        <button id="btn-sync" class="btn btn-sync" type="button" title="Sincronizar o roteiro entre computador e celular">☁️ <span id="sync-label">Sincronizar</span></button>
         <button id="btn-export" class="btn" type="button" title="Baixar uma cópia do roteiro em arquivo">Exportar</button>
         <button id="btn-reset" class="btn btn-ghost" type="button" title="Voltar ao roteiro original">Restaurar</button>
         <button id="btn-theme" class="btn btn-icon" type="button" title="Alternar tema claro e escuro" aria-label="Alternar tema claro e escuro">🌙</button>
@@ -53,6 +54,18 @@
       <ol id="install-steps" class="steps"></ol>
       <div class="dialog-actions">
         <button type="button" class="btn btn-primary" data-close>Entendi</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="sync-dialog" class="modal" aria-labelledby="sync-title">
+    <div class="install-panel sync-panel">
+      <div class="install-icon" aria-hidden="true">☁️</div>
+      <h3 id="sync-title">Sincronizar entre aparelhos</h3>
+      <div id="sync-body" class="sync-body"></div>
+      <p id="sync-msg" class="sync-msg" role="status"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" data-close>Fechar</button>
       </div>
     </div>
   </dialog>
@@ -112,6 +125,7 @@
 
   <script src="data.js"></script>
   <script src="vendor/leaflet/leaflet.js"></script>
-  <script src="app-v6.js"></script>
+  <script src="vendor/qrcode/qrcode.js"></script>
+  <script src="app-v7.js"></script>
 </body>
 </html>
