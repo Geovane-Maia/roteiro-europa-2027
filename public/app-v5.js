@@ -268,6 +268,52 @@
     return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query);
   }
 
+  function hasCoords(stop) {
+    return typeof stop.lat === 'number' && typeof stop.lng === 'number';
+  }
+
+  function stopLatLng(stop) {
+    return stop.lat + ',' + stop.lng;
+  }
+
+  function stopDestination(trip, stop) {
+    if (hasCoords(stop)) return stopLatLng(stop);
+    return (stop.address ? stop.address + ', ' : '') + stop.title + ', ' + trip.title;
+  }
+
+  function directionsUrl(trip, stop) {
+    return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(stopDestination(trip, stop)) + '&travelmode=walking';
+  }
+
+  function routeUrl(points) {
+    if (!points.length) return '';
+    const destination = points[points.length - 1];
+    if (points.length === 1) {
+      return 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(destination) + '&travelmode=walking';
+    }
+    const waypoints = points.slice(1, -1);
+    let url = 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(points[0]) +
+      '&destination=' + encodeURIComponent(destination) + '&travelmode=walking';
+    if (waypoints.length) url += '&waypoints=' + waypoints.map(encodeURIComponent).join('%7C');
+    return url;
+  }
+
+  // O Google Maps aceita até 9 pontos intermediários por rota. Dias longos são divididos em trechos.
+  const ROUTE_MAX_POINTS = 10;
+
+  function routeChunks(points) {
+    if (!points.length) return [];
+    if (points.length <= ROUTE_MAX_POINTS) return [points];
+    const chunks = [];
+    let start = 0;
+    while (start < points.length - 1 && chunks.length < 12) {
+      const end = Math.min(start + ROUTE_MAX_POINTS - 1, points.length - 1);
+      chunks.push(points.slice(start, end + 1));
+      start = end;
+    }
+    return chunks;
+  }
+
   /* ---------- Render ---------- */
   function render() {
     renderTabs();
@@ -393,14 +439,84 @@
     renderNext();
   }
 
+  let activeMaps = [];
+
+  function destroyMaps() {
+    activeMaps.forEach((m) => { try { m.remove(); } catch (e) { /* ignora */ } });
+    activeMaps = [];
+  }
+
+  function routeButtonsHtml(locatedStops) {
+    const points = locatedStops.map(stopLatLng);
+    const chunks = routeChunks(points);
+    if (!chunks.length) return '';
+    if (chunks.length === 1) {
+      return '<div class="map-routes"><a class="btn btn-small btn-route" href="' + esc(routeUrl(chunks[0])) + '" target="_blank" rel="noopener" title="Abrir a rota do dia no Google Maps">🧭 Abrir rota no Google Maps</a></div>';
+    }
+    let pos = 0;
+    const btns = chunks.map((chunk, i) => {
+      const from = pos + 1;
+      const to = pos + chunk.length;
+      pos = to - 1;
+      return '<a class="btn btn-small btn-route" href="' + esc(routeUrl(chunk)) + '" target="_blank" rel="noopener" title="Abrir este trecho da rota no Google Maps">🧭 Rota ' + (i + 1) + ' · paradas ' + from + '–' + to + '</a>';
+    }).join('');
+    return '<div class="map-routes">' + btns + '</div>';
+  }
+
+  function initMaps(specs) {
+    if (typeof L === 'undefined') return;
+    specs.forEach((spec) => {
+      const el = document.getElementById(spec.id);
+      if (!el) return;
+      try {
+        const map = L.map(el, { scrollWheelZoom: false });
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
+        }).addTo(map);
+        const latlngs = [];
+        spec.stops.forEach((item) => {
+          const s = item.stop;
+          const ll = [s.lat, s.lng];
+          latlngs.push(ll);
+          const color = catOf(s.category).color;
+          const icon = L.divIcon({
+            className: 'trip-pin-wrap',
+            html: '<span class="trip-pin' + (state.done[s.id] ? ' is-done' : '') + '" style="--pin:' + color + '">' + item.num + '</span>',
+            iconSize: [30, 30],
+            iconAnchor: [15, 15],
+            popupAnchor: [0, -15]
+          });
+          const popup = '<div class="trip-popup">' +
+            '<strong>' + item.num + '. ' + esc(s.title) + '</strong>' +
+            (s.time ? '<span>' + esc(s.time) + '</span>' : '') +
+            (s.address ? '<small>' + esc(s.address) + '</small>' : '') +
+            '<a href="' + esc(mapUrl(spec.trip, s)) + '" target="_blank" rel="noopener">Ver no Google Maps ↗</a>' +
+          '</div>';
+          L.marker(ll, { icon: icon, title: s.title }).addTo(map).bindPopup(popup);
+        });
+        if (latlngs.length > 1) {
+          L.polyline(latlngs, { color: '#e8590c', weight: 3, opacity: .85, dashArray: '2 8', lineCap: 'round' }).addTo(map);
+        }
+        if (latlngs.length === 1) map.setView(latlngs[0], 15);
+        else map.fitBounds(L.latLngBounds(latlngs), { padding: [28, 28], maxZoom: 16 });
+        setTimeout(() => { try { map.invalidateSize(); } catch (e) { /* ignora */ } }, 80);
+        activeMaps.push(map);
+      } catch (e) { /* mapa indisponível: o restante do dia continua funcionando */ }
+    });
+  }
+
   function renderDays() {
     const wrap = $('#days');
     const trip = activeTrip();
     if (!wrap || !trip) return;
 
+    destroyMaps();
+
     const q = state.query.trim();
     const nq = norm(q);
     let shown = 0;
+    const mapSpecs = [];
 
     const html = trip.days.map((day, di) => {
       const stops = day.stops
@@ -411,6 +527,22 @@
 
       const count = stops.length;
       const num = String(di + 1).padStart(2, '0');
+      const located = stops.filter(({ s }) => hasCoords(s)).map(({ s, idx }) => ({ stop: s, num: idx + 1 }));
+      let mapHtml = '';
+      if (located.length) {
+        const mapId = 'map-' + day.id;
+        const missing = count - located.length;
+        mapSpecs.push({ id: mapId, trip: trip, stops: located });
+        mapHtml = '<div class="day-map-wrap">' +
+          '<div class="day-map" id="' + esc(mapId) + '" role="region" aria-label="Mapa das paradas do dia ' + (di + 1) + '"></div>' +
+          '<div class="map-bar">' +
+            '<span class="map-hint">Toque em um marcador para ver a parada.' +
+              (missing > 0 ? ' ' + missing + (missing === 1 ? ' parada sem localização não aparece no mapa.' : ' paradas sem localização não aparecem no mapa.') : '') +
+            '</span>' +
+            routeButtonsHtml(located.map((item) => item.stop)) +
+          '</div>' +
+        '</div>';
+      }
       return '<section class="day" id="day-' + esc(day.id) + '">' +
         '<header class="day-head">' +
           '<div class="day-title"><span class="day-num" aria-hidden="true">' + num + '</span><h3>' + esc(fmtLong(day.date)) + '</h3></div>' +
@@ -422,6 +554,7 @@
               : '') +
           '</div>' +
         '</header>' +
+        mapHtml +
         '<div class="stops' + (nq ? ' no-anim' : '') + '">' +
           (count
             ? stops.map(({ s, idx }) => stopCard(trip, day, s, idx, day.stops.length, nq ? 0 : idx)).join('')
@@ -433,6 +566,7 @@
     const info = nq ? '<p class="search-info">🔎 ' + shown + (shown === 1 ? ' parada encontrada' : ' paradas encontradas') + ' para “' + esc(q) + '”</p>' : '';
     wrap.innerHTML = info + (html || '<p class="empty">Nenhuma parada encontrada.</p>');
     updateScrollEffects();
+    setTimeout(() => initMaps(mapSpecs), 0);
   }
 
   function stopCard(trip, day, stop, idx, total, animIndex) {
@@ -450,6 +584,7 @@
         (stop.note ? '<p class="stop-note">' + esc(stop.note) + '</p>' : '') +
       '</div>' +
       '<div class="stop-actions">' +
+        '<a class="icon-btn icon-go" href="' + esc(directionsUrl(trip, stop)) + '" target="_blank" rel="noopener" title="Ir até aqui a partir de onde você está" aria-label="Ir até aqui">🧭</a>' +
         '<a class="icon-btn" href="' + esc(mapUrl(trip, stop)) + '" target="_blank" rel="noopener" title="Abrir no Google Maps" aria-label="Abrir no Google Maps">🗺️</a>' +
         '<button type="button" class="icon-btn" data-act="up" data-day="' + esc(day.id) + '" data-idx="' + idx + '" title="Mover para cima" aria-label="Mover para cima"' + (idx === 0 ? ' disabled' : '') + '>↑</button>' +
         '<button type="button" class="icon-btn" data-act="down" data-day="' + esc(day.id) + '" data-idx="' + idx + '" title="Mover para baixo" aria-label="Mover para baixo"' + (idx === total - 1 ? ' disabled' : '') + '>↓</button>' +
