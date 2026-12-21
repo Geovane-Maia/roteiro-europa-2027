@@ -171,13 +171,28 @@
     setTimeout(() => b.remove(), 700);
   }
 
-  /* ---------- Estado ---------- */
+  /* ---------- Estado e gravação ---------- */
+  const IDB_NAME = 'roteiro-viagem-db';
+  const IDB_STORE = 'kv';
+
   function defaultState() {
     return {
       trips: clone(TRIPS_DATA),
       done: {},
       activeTripId: TRIPS_DATA[0] ? TRIPS_DATA[0].id : '',
-      query: ''
+      query: '',
+      savedAt: 0
+    };
+  }
+
+  function normalizeSaved(saved) {
+    if (!saved || !Array.isArray(saved.trips) || !saved.trips.length) return null;
+    return {
+      trips: saved.trips,
+      done: (saved.done && typeof saved.done === 'object') ? saved.done : {},
+      activeTripId: saved.activeTripId || saved.trips[0].id,
+      query: '',
+      savedAt: Number(saved.savedAt) || 0
     };
   }
 
@@ -185,31 +200,151 @@
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        const saved = JSON.parse(raw);
-        if (saved && Array.isArray(saved.trips) && saved.trips.length) {
-          return {
-            trips: saved.trips,
-            done: (saved.done && typeof saved.done === 'object') ? saved.done : {},
-            activeTripId: saved.activeTripId || saved.trips[0].id,
-            query: ''
-          };
-        }
+        const fromLocal = normalizeSaved(JSON.parse(raw));
+        if (fromLocal) return fromLocal;
       }
-    } catch (e) { /* storage bloqueado ou corrompido: usa dados originais */ }
+    } catch (e) { /* storage bloqueado ou corrompido: tenta o backup do aparelho */ }
     return defaultState();
   }
 
-  function saveState() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        trips: state.trips,
-        done: state.done,
-        activeTripId: state.activeTripId
-      }));
-    } catch (e) { /* sem espaço ou storage bloqueado */ }
+  // Backup em IndexedDB: sobrevive se o navegador limpar o localStorage.
+  let dbPromise = null;
+
+  function openDb() {
+    if (!('indexedDB' in window)) return Promise.reject(new Error('sem indexedDB'));
+    if (!dbPromise) {
+      dbPromise = new Promise((resolve, reject) => {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error('erro no indexedDB'));
+      });
+    }
+    return dbPromise;
+  }
+
+  function idbGet(key) {
+    return openDb().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    }));
+  }
+
+  function idbSet(key, value) {
+    return openDb().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(value, key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    }));
   }
 
   const state = loadState();
+
+  function statePayload() {
+    return {
+      trips: state.trips,
+      done: state.done,
+      activeTripId: state.activeTripId,
+      savedAt: state.savedAt || Date.now()
+    };
+  }
+
+  function updateSaveStatus(localOk) {
+    const el = $('#save-status');
+    if (!el) return;
+    if (localOk) {
+      const d = new Date();
+      const time = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      el.textContent = '✓ Salvo às ' + time + ' neste aparelho';
+      el.classList.remove('warn');
+      el.classList.add('saved');
+      el.classList.remove('pulse');
+      void el.offsetWidth;
+      el.classList.add('pulse');
+    } else {
+      el.textContent = '⚠ Não salvou aqui. Use Exportar para guardar uma cópia.';
+      el.classList.remove('saved');
+      el.classList.add('warn');
+    }
+  }
+
+  function saveState() {
+    state.savedAt = Date.now();
+    const payload = statePayload();
+    let localOk = false;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      localOk = true;
+    } catch (e) { /* storage bloqueado ou cheio */ }
+    idbSet('state', payload).then(() => {
+      if (!localOk) updateSaveStatus(true);
+    }).catch(() => {
+      if (localOk) updateSaveStatus(true);
+      else updateSaveStatus(false);
+    });
+    updateSaveStatus(localOk);
+  }
+
+  async function initStorage() {
+    // Pede ao navegador para não apagar os dados do site/aparelho.
+    try {
+      if (navigator.storage && navigator.storage.persist) {
+        const already = navigator.storage.persisted ? await navigator.storage.persisted() : false;
+        if (!already) await navigator.storage.persist();
+      }
+    } catch (e) { /* navegador sem essa permissão */ }
+
+    // Recupera o backup do aparelho se ele for mais novo (ou se o localStorage foi limpo).
+    try {
+      const backup = normalizeSaved(await idbGet('state'));
+      if (backup && backup.savedAt > (state.savedAt || 0)) {
+        state.trips = backup.trips;
+        state.done = backup.done;
+        state.activeTripId = backup.trips.some((t) => t.id === backup.activeTripId) ? backup.activeTripId : backup.trips[0].id;
+        state.query = '';
+        state.savedAt = backup.savedAt;
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(statePayload())); } catch (e) { /* ignora */ }
+        render();
+        toast('Dados recuperados do backup do aparelho 💾');
+      } else if (state.savedAt > 0) {
+        idbSet('state', statePayload()).catch(() => {});
+      }
+    } catch (e) { /* sem backup: segue com os dados atuais */ }
+
+    const st = $('#save-status');
+    if (st && !st.textContent) {
+      st.textContent = '✓ Salvamento automático ligado';
+      st.classList.add('saved');
+    }
+  }
+
+  // Mantém abas abertas do mesmo site em sincronia.
+  window.addEventListener('storage', (e) => {
+    if (e.key !== STORAGE_KEY || !e.newValue) return;
+    try {
+      const other = normalizeSaved(JSON.parse(e.newValue));
+      if (!other) return;
+      state.trips = other.trips;
+      state.done = other.done;
+      state.activeTripId = other.activeTripId;
+      state.savedAt = other.savedAt;
+      state.query = '';
+      render();
+    } catch (err) { /* ignora valor inválido */ }
+  });
+
+  // Salva ao esconder ou fechar a página (garante a última alteração).
+  window.addEventListener('pagehide', () => { if (state.savedAt) saveState(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && state.savedAt) saveState();
+  });
 
   function activeTrip() {
     return state.trips.find((t) => t.id === state.activeTripId) || state.trips[0] || null;
@@ -1031,6 +1166,7 @@
   /* ---------- Início ---------- */
   initTheme();
   render();
+  initStorage();
   initInstall();
   initServiceWorker();
 })();

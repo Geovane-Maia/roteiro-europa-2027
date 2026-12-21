@@ -167,6 +167,36 @@ h1, h2, h3, h4, p { margin: 0; }
 .brand h1 { font-family: var(--font-display); font-size: 1.18rem; font-weight: 700; letter-spacing: -.01em; }
 .countdown { font-size: .78rem; color: var(--muted); margin-top: .02rem; font-weight: 600; }
 
+.save-status {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  width: fit-content;
+  margin-top: .25rem;
+  padding: .12rem .6rem;
+  border-radius: 999px;
+  font-size: .68rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+.save-status.saved {
+  color: #166534;
+  background: rgba(34, 197, 94, .14);
+  border: 1px solid rgba(34, 197, 94, .32);
+}
+[data-theme="dark"] .save-status.saved { color: #86efac; }
+.save-status.warn {
+  color: #b91c1c;
+  background: rgba(220, 38, 38, .12);
+  border: 1px solid rgba(220, 38, 38, .32);
+}
+[data-theme="dark"] .save-status.warn { color: #fca5a5; }
+.save-status.pulse { animation: savePulse .45s ease; }
+@keyframes savePulse {
+  0% { transform: scale(.9); opacity: .45; }
+  100% { transform: none; opacity: 1; }
+}
+
 .toolbar { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
 
 /* Abas das viagens */
