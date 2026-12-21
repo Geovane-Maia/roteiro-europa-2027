@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Roteiro de viagem pela Europa: Paris, Interlaken, Florença e Roma. Edite, adicione e acompanhe suas paradas.">
+  <meta name="theme-color" content="#f4f1ea">
+  <title>Roteiro Europa 2027</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Roteiro">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=3">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">✈</span>
+        <div>
+          <h1>Roteiro Europa 2027</h1>
+          <p id="countdown" class="countdown"></p>
+        </div>
+      </div>
+      <div class="toolbar">
+        <button id="btn-add-trip" class="btn btn-primary" type="button">+ Nova viagem</button>
+        <button id="btn-install" class="btn btn-install" type="button" hidden>📲 Instalar app</button>
+        <button id="btn-export" class="btn" type="button" title="Baixar uma cópia do roteiro em arquivo">Exportar</button>
+        <button id="btn-reset" class="btn btn-ghost" type="button" title="Voltar ao roteiro original">Restaurar</button>
+        <button id="btn-theme" class="btn btn-icon" type="button" title="Alternar tema claro e escuro" aria-label="Alternar tema claro e escuro">🌙</button>
+      </div>
+    </div>
+    <nav id="trip-tabs" class="trip-tabs" aria-label="Viagens"></nav>
+  </header>
+
+  <main id="app"></main>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <dialog id="install-dialog" class="modal" aria-labelledby="install-title">
+    <div class="install-panel">
+      <div class="install-icon" aria-hidden="true">📲</div>
+      <h3 id="install-title">Instalar o app</h3>
+      <p class="dialog-sub" id="install-sub">Tenha o roteiro na tela inicial e abra sem internet.</p>
+      <ol id="install-steps" class="steps"></ol>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-primary" data-close>Entendi</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="stop-dialog" class="modal" aria-labelledby="stop-dialog-title">
+    <form id="stop-form" novalidate>
+      <h3 id="stop-dialog-title">Adicionar parada</h3>
+      <p id="stop-dialog-sub" class="dialog-sub"></p>
+      <input type="hidden" name="dayId">
+      <input type="hidden" name="stopId">
+      <label>Título <span class="req">*</span>
+        <input name="title" required maxlength="120" placeholder="Ex.: Museu do Louvre" autocomplete="off">
+      </label>
+      <div class="row">
+        <label>Categoria
+          <select name="category"></select>
+        </label>
+        <label>Horário
+          <input type="time" name="time">
+        </label>
+      </div>
+      <label>Endereço ou local
+        <input name="address" maxlength="200" placeholder="Rua, cidade" autocomplete="off">
+      </label>
+      <label>Observações
+        <textarea name="note" rows="3" maxlength="500" placeholder="Ingresso, reserva, dica..."></textarea>
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" data-close>Cancelar</button>
+        <button type="submit" class="btn btn-primary">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="trip-dialog" class="modal" aria-labelledby="trip-dialog-title">
+    <form id="trip-form" novalidate>
+      <h3 id="trip-dialog-title">Nova viagem</h3>
+      <p class="dialog-sub">Crie um destino novo. Os dias são gerados pelas datas.</p>
+      <label>Destino <span class="req">*</span>
+        <input name="title" required maxlength="80" placeholder="Ex.: Lisboa" autocomplete="off">
+      </label>
+      <div class="row">
+        <label>Início <span class="req">*</span>
+          <input type="date" name="startDate" required>
+        </label>
+        <label>Fim <span class="req">*</span>
+          <input type="date" name="endDate" required>
+        </label>
+      </div>
+      <p id="trip-date-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" data-close>Cancelar</button>
+        <button type="submit" class="btn btn-primary">Criar viagem</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="data.js"></script>
+  <script src="app-v4.js"></script>
+</body>
+</html>
