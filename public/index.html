@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=8">
+  <link rel="stylesheet" href="styles.css?v=9">
 </head>
 <body>
   <header class="topbar">
@@ -33,6 +33,7 @@
       <div class="toolbar">
         <button id="btn-add-trip" class="btn btn-primary" type="button">+ Nova viagem</button>
         <button id="btn-install" class="btn btn-install" type="button" hidden>📲 Instalar app</button>
+        <button id="btn-emergency" class="btn btn-emergency" type="button" title="Contatos, reservas e documentos para emergências">🆘 Emergência</button>
         <button id="btn-sync" class="btn btn-sync" type="button" title="Sincronizar o roteiro entre computador e celular">☁️ <span id="sync-label">Sincronizar</span></button>
         <button id="btn-export" class="btn" type="button" title="Baixar uma cópia do roteiro em arquivo">Exportar</button>
         <button id="btn-reset" class="btn btn-ghost" type="button" title="Voltar ao roteiro original">Restaurar</button>
@@ -100,14 +101,92 @@
         <div id="geo-map" class="geo-map" aria-label="Mapa para ajustar o ponto da parada"></div>
         <p class="geo-hint">Arraste o marcador ou toque no mapa para ajustar o ponto.</p>
       </div>
+      <div class="row">
+        <label>Funcionamento
+          <input name="hours" maxlength="80" placeholder="Ex.: Ter–Dom 9h–18h" autocomplete="off">
+        </label>
+        <label>Duração
+          <input name="duration" maxlength="40" placeholder="Ex.: 2 h" autocomplete="off">
+        </label>
+      </div>
+      <div class="row">
+        <label>Preço
+          <input name="price" maxlength="40" placeholder="Ex.: € 17" autocomplete="off">
+        </label>
+        <label>Telefone
+          <input name="phone" maxlength="40" placeholder="Ex.: +33 1 40 20 50 50" inputmode="tel" autocomplete="off">
+        </label>
+      </div>
+      <label>Link de reserva ou ingresso
+        <input name="booking" type="url" maxlength="300" placeholder="https://..." autocomplete="off">
+      </label>
       <label>Observações
         <textarea name="note" rows="3" maxlength="500" placeholder="Ingresso, reserva, dica..."></textarea>
       </label>
+      <div class="attach-box" id="stop-attach">
+        <div class="emg-head"><strong>Ingressos e reservas</strong><span class="attach-hint">Ficam só neste aparelho e abrem sem internet.</span></div>
+        <input id="stop-file-input" type="file" accept="image/*,application/pdf" multiple hidden>
+        <div><button type="button" class="btn btn-small" id="btn-attach">📎 Anexar arquivo</button></div>
+        <p class="attach-empty" id="attach-new-hint" hidden>Salve a parada e edite de novo para anexar ingressos.</p>
+        <div id="stop-files-list" class="attach-list"></div>
+      </div>
       <div class="dialog-actions">
         <button type="button" class="btn btn-ghost" data-close>Cancelar</button>
         <button type="submit" class="btn btn-primary">Salvar</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="emergency-dialog" class="modal emergency-modal" aria-labelledby="emergency-title">
+    <form id="emergency-form" novalidate>
+      <h3 id="emergency-title">🆘 Emergência e documentos</h3>
+      <p class="dialog-sub">Fica salvo neste aparelho e na sincronização. Abre sem internet.</p>
+      <label>Anotações importantes
+        <textarea id="emg-notes" name="notes" rows="3" maxlength="2000" placeholder="Endereço do hotel, apólice do seguro, contato em casa..."></textarea>
+      </label>
+      <div class="emg-head"><strong>Contatos e reservas</strong><span class="attach-hint">Toque para ligar ou copiar.</span></div>
+      <div id="emg-items" class="emg-items"></div>
+      <div class="emg-add">
+        <select id="emg-kind" aria-label="Tipo de item">
+          <option value="contact">📇 Contato</option>
+          <option value="booking">🎟️ Reserva</option>
+        </select>
+        <input id="emg-label" type="text" maxlength="60" placeholder="Ex.: Hotel, Seguro, Voo" aria-label="Nome">
+        <input id="emg-value" type="text" maxlength="300" placeholder="Telefone, código, endereço..." aria-label="Telefone, código ou endereço">
+        <button type="button" class="btn btn-small" id="btn-emg-add">+ Adicionar</button>
+      </div>
+      <div class="emg-head"><strong>Documentos</strong><span class="attach-hint">Passaporte, seguro, cartões. Só neste aparelho.</span></div>
+      <input id="emg-file-input" type="file" accept="image/*,application/pdf" multiple hidden>
+      <div><button type="button" class="btn btn-small" id="btn-emg-attach">📎 Anexar documento</button></div>
+      <div id="emg-files" class="attach-list"></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" data-close>Fechar</button>
+        <button type="submit" class="btn btn-primary">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="postpone-dialog" class="modal" aria-labelledby="postpone-title">
+    <div class="install-panel">
+      <div class="install-icon" aria-hidden="true">⏭</div>
+      <h3 id="postpone-title">Adiar parada</h3>
+      <p id="postpone-sub" class="dialog-sub"></p>
+      <div id="postpone-days" class="postpone-days"></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" data-close>Cancelar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="file-dialog" class="modal file-modal" aria-labelledby="file-dialog-title">
+    <div class="install-panel">
+      <h3 id="file-dialog-title">Arquivo</h3>
+      <div id="file-view" class="file-view"></div>
+      <div class="dialog-actions">
+        <a id="file-newtab" class="btn" href="#" target="_blank" rel="noopener">Abrir em nova aba</a>
+        <button type="button" class="btn btn-primary" data-close>Fechar</button>
+      </div>
+    </div>
   </dialog>
 
   <dialog id="trip-dialog" class="modal" aria-labelledby="trip-dialog-title">
@@ -136,7 +215,7 @@
   <script src="data.js?v=9"></script>
   <script src="vendor/leaflet/leaflet.js"></script>
   <script src="vendor/qrcode/qrcode.js"></script>
-  <script src="sync-merge.js"></script>
-  <script src="app-v9.js"></script>
+  <script src="sync-merge.js?v=2"></script>
+  <script src="app-v10.js"></script>
 </body>
 </html>

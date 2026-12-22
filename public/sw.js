@@ -1,14 +1,14 @@
 /* Service worker: guarda o site no aparelho para abrir rápido e sem internet. */
-const VERSION = 'v9';
+const VERSION = 'v10';
 const CORE_CACHE = 'roteiro-core-' + VERSION;
 const EXT_CACHE = 'roteiro-ext-' + VERSION;
 const CORE = [
   './',
   './index.html',
-  './styles.css?v=8',
+  './styles.css?v=9',
   './data.js?v=9',
-  './sync-merge.js',
-  './app-v9.js',
+  './sync-merge.js?v=2',
+  './app-v10.js',
   './vendor/leaflet/leaflet.js',
   './vendor/leaflet/leaflet.css',
   './vendor/qrcode/qrcode.js',
@@ -90,8 +90,11 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
 
   if (url.origin !== self.location.origin) {
-    // fontes e imagens externas: tenta cache primeiro, atualiza em segundo plano
-    event.respondWith(staleWhileRevalidate(request));
+    // Só fontes, estilos e imagens externas (mapas) vão para o cache.
+    // Chamadas de dados (API de sincronização, busca de endereço) vão direto à rede, sempre atualizadas.
+    if (request.destination === 'image' || request.destination === 'font' || request.destination === 'style') {
+      event.respondWith(staleWhileRevalidate(request));
+    }
     return;
   }
 
