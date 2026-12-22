@@ -1177,8 +1177,8 @@ body.travel-mode .day-pill { padding: .5rem 1rem; font-size: .82rem; }
 }
 
 /* ===================== Anexos ===================== */
-.emg-head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; flex-wrap: wrap; margin-top: .2rem; }
-.emg-head strong { font-size: .84rem; }
+.attach-head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; flex-wrap: wrap; margin-top: .2rem; }
+.attach-head strong { font-size: .84rem; }
 .attach-hint { font-size: .72rem; color: var(--muted); font-weight: 600; }
 .attach-box {
   display: flex;

@@ -221,27 +221,6 @@
     return order.map((id) => kept[id]);
   }
 
-  // Bloco de emergência: o todo é comparado sem updatedAt; em conflito, vence o editado por último.
-  function mergeEmergency(base, local, remote, tie) {
-    const clean = (v) => (v && typeof v === 'object')
-      ? { notes: String(v.notes || ''), items: Array.isArray(v.items) ? v.items : [] }
-      : { notes: '', items: [] };
-    const b = base ? clean(base) : null;
-    const l = clean(local);
-    const r = clean(remote);
-    let chosen;
-    if (eq(l, r)) chosen = l;
-    else if (b && eq(l, b)) chosen = r;
-    else if (b && eq(r, b)) chosen = l;
-    else if (updatedAtOf(local) > updatedAtOf(remote)) chosen = l;
-    else if (updatedAtOf(remote) > updatedAtOf(local)) chosen = r;
-    else chosen = tie === 'remote' ? r : l;
-    const out = { notes: chosen.notes, items: chosen.items };
-    const stamp = Math.max(updatedAtOf(local), updatedAtOf(remote));
-    if (stamp > 0) out.updatedAt = stamp;
-    return out;
-  }
-
   function mergeState(base, local, remote, opts) {
     const tie = opts && opts.tieBreak === 'remote' ? 'remote' : 'local';
     const b = base || null;
@@ -253,14 +232,13 @@
     const done = mergeDone(baseDone, l.done, r.done, tie);
     const baseSkipped = b && b.skipped && typeof b.skipped === 'object' ? b.skipped : null;
     const skipped = mergeDone(baseSkipped, l.skipped, r.skipped, tie);
-    const emergency = mergeEmergency(b && b.emergency, l.emergency, r.emergency, tie);
 
     const alive = {};
     trips.forEach((t) => (t.days || []).forEach((d) => (d.stops || []).forEach((s) => { alive[s.id] = true; })));
     Object.keys(done).forEach((id) => { if (!alive[id]) delete done[id]; });
     Object.keys(skipped).forEach((id) => { if (!alive[id]) delete skipped[id]; });
 
-    return { trips: trips, done: done, skipped: skipped, emergency: emergency };
+    return { trips: trips, done: done, skipped: skipped };
   }
 
   return { mergeState: mergeState, sameContent: sameContent, canon: canon };
