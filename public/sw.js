@@ -1,14 +1,14 @@
 /* Service worker: guarda o site no aparelho para abrir rápido e sem internet. */
-const VERSION = 'v16';
+const VERSION = 'v17';
 const CORE_CACHE = 'roteiro-core-' + VERSION;
 const EXT_CACHE = 'roteiro-ext-' + VERSION;
 const CORE = [
   './',
   './index.html',
-  './styles.css?v=15',
+  './styles.css?v=16',
   './data.js?v=9',
   './sync-merge.js?v=4',
-  './app-v16.js',
+  './app-v17.js',
   './vendor/leaflet/leaflet.js',
   './vendor/leaflet/leaflet.css',
   './vendor/qrcode/qrcode.js',

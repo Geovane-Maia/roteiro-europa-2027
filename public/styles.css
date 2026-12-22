@@ -1406,10 +1406,10 @@ body.travel-mode .day-pill { padding: .5rem 1rem; font-size: .82rem; }
 }
 
 /* ===================== Clima no topo da viagem ===================== */
+.hero-weather-row { margin-top: .5rem; }
 .hero-weather {
   display: inline-flex;
   align-items: center;
-  margin-top: .5rem;
   padding: .32rem .7rem;
   border-radius: 999px;
   background: rgba(255, 255, 255, .18);
