@@ -1405,6 +1405,89 @@ body.travel-mode .day-pill { padding: .5rem 1rem; font-size: .82rem; }
   .row { grid-template-columns: 1fr; }
 }
 
+/* ===================== Extras: mapa, lista, diário, orçamento e clima ===================== */
+.trip-extras { display: flex; flex-direction: column; gap: .55rem; margin: 0 0 1.1rem; }
+.trip-extra {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.extra-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  flex-wrap: wrap;
+  padding: .7rem .95rem;
+  cursor: pointer;
+  list-style: none;
+  font-size: .88rem;
+  font-weight: 700;
+  -webkit-tap-highlight-color: transparent;
+}
+.extra-head::-webkit-details-marker { display: none; }
+.extra-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.extra-title { display: inline-flex; align-items: center; gap: .35rem; }
+.extra-caret { display: inline-block; font-size: .78rem; color: var(--muted); transition: transform .2s; }
+.trip-extra[open] .extra-caret { transform: rotate(90deg); }
+.extra-count { font-size: .7rem; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.trip-map-all { height: 320px; width: 100%; background: var(--surface-2); }
+.map-empty, .list-empty { margin: 0; padding: .9rem 1rem; font-size: .82rem; color: var(--muted); }
+.list-box { display: flex; flex-direction: column; gap: .55rem; padding: 0 .95rem .95rem; }
+.list-add { display: flex; gap: .4rem; }
+.list-add input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: .5rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: .85rem;
+}
+.list-add input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--glow); }
+.list-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .35rem; }
+.list-item { display: flex; align-items: center; gap: .5rem; }
+.list-check { display: flex; align-items: center; gap: .5rem; flex: 1 1 auto; min-width: 0; font-size: .86rem; cursor: pointer; }
+.list-check input { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
+.list-item.done .list-check span { color: var(--muted); text-decoration: line-through; }
+.list-del { flex: none; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--muted); font-size: .72rem; cursor: pointer; }
+.list-del:hover { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+.day-cost {
+  display: inline-flex;
+  align-items: center;
+  padding: .3rem .7rem;
+  border-radius: 999px;
+  font-size: .74rem;
+  font-weight: 800;
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
+}
+[data-theme="dark"] .day-cost { color: var(--accent-2); }
+.day-weather {
+  display: inline-flex;
+  align-items: center;
+  padding: .2rem .55rem;
+  border-radius: 999px;
+  font-size: .74rem;
+  font-weight: 800;
+  color: var(--accent-dark);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+[data-theme="dark"] .day-weather { color: var(--accent-2); }
+.day-diary-btn.has-diary { color: var(--accent-dark); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.day-diary-view { margin-top: .8rem; padding: .7rem .85rem; border: 1px dashed var(--line-strong); border-radius: 14px; background: var(--surface-2); }
+.day-diary-label { font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.day-diary-text { font-size: .85rem; white-space: pre-line; margin-top: .2rem; overflow-wrap: anywhere; }
+
+@media (max-width: 680px) {
+  .list-add { flex-wrap: wrap; }
+  .list-add .btn { flex: 1 1 auto; }
+}
+
 /* ===================== Impressão e PDF ===================== */
 .print-head { display: none; }
 
@@ -1451,6 +1534,9 @@ body.travel-mode .day-pill { padding: .5rem 1rem; font-size: .82rem; }
   dialog,
   .footer,
   .day-tools .btn,
+  .day-weather,
+  .day-diary-view,
+  .trip-map-card,
   .day-map,
   .map-bar,
   .stop-check,
@@ -1531,6 +1617,16 @@ body.travel-mode .day-pill { padding: .5rem 1rem; font-size: .82rem; }
   .stop.done .stop-main, .stop.is-skipped .stop-main { opacity: 1 !important; }
   .chip { font-size: 7pt; }
   .stop-main h4 { font-size: 11pt; }
+  .trip-extras { display: block !important; margin: 0 0 4mm; }
+  .trip-extra { border: 0; border-radius: 0; background: #fff !important; box-shadow: none !important; overflow: visible; }
+  .extra-head { padding: 0 0 1.5mm; font-size: 10pt; }
+  .extra-caret, .list-add, .list-del { display: none !important; }
+  .list-box { display: block; padding: 0; }
+  .list-items { gap: 0; }
+  .list-item { gap: 2mm; }
+  .list-check { font-size: 9.5pt; }
+  .list-check input { width: 9pt; height: 9pt; }
+  .list-item.done .list-check span { color: #555; }
   .stop-address, .stop-note { margin-top: 1mm; font-size: 9pt; color: #333 !important; }
   .stop-note { border-left-color: #999; }
   .stop-facts, .stop-links { margin-top: 1mm; font-size: 8.5pt; color: #333 !important; }

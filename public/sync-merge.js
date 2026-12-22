@@ -60,7 +60,7 @@
     const l = local || null;
     const r = remote || null;
     const out = { id: (l || r).id };
-    Object.assign(out, mergeFields(b, l, r, tie, ['title', 'time', 'category', 'address', 'note', 'hours', 'price', 'duration', 'phone', 'booking']));
+    Object.assign(out, mergeFields(b, l, r, tie, ['title', 'time', 'category', 'address', 'note', 'hours', 'price', 'duration', 'phone', 'booking', 'cost']));
 
     // Localização (lat/lng) é tratada como um par: um lado não mistura o ponto do outro.
     const ll = { lat: l ? l.lat : undefined, lng: l ? l.lng : undefined };
@@ -81,9 +81,15 @@
 
   function mergeDay(base, local, remote, tie) {
     const out = { id: (local || remote).id };
-    Object.assign(out, mergeFields(base || null, local || null, remote || null, tie, ['date']));
+    Object.assign(out, mergeFields(base || null, local || null, remote || null, tie, ['date', 'diary']));
     const baseStops = base && Array.isArray(base.stops) ? base.stops : null;
     out.stops = mergeList(baseStops, local && local.stops, remote && remote.stops, mergeStop, tie);
+    return out;
+  }
+
+  function mergeListItem(base, local, remote, tie) {
+    const out = { id: (local || remote).id };
+    Object.assign(out, mergeFields(base || null, local || null, remote || null, tie, ['text', 'done']));
     return out;
   }
 
@@ -92,6 +98,11 @@
     Object.assign(out, mergeFields(base || null, local || null, remote || null, tie, ['title', 'startDate', 'endDate', 'cover']));
     const baseDays = base && Array.isArray(base.days) ? base.days : null;
     out.days = mergeList(baseDays, local && local.days, remote && remote.days, mergeDay, tie);
+    const hasList = (base && Array.isArray(base.list)) || (local && Array.isArray(local.list)) || (remote && Array.isArray(remote.list));
+    if (hasList) {
+      const baseList = base && Array.isArray(base.list) ? base.list : null;
+      out.list = mergeList(baseList, local && local.list, remote && remote.list, mergeListItem, tie);
+    }
     return out;
   }
 
