@@ -1405,6 +1405,22 @@ body.travel-mode .day-pill { padding: .5rem 1rem; font-size: .82rem; }
   .row { grid-template-columns: 1fr; }
 }
 
+/* ===================== Clima no topo da viagem ===================== */
+.hero-weather {
+  display: inline-flex;
+  align-items: center;
+  margin-top: .5rem;
+  padding: .32rem .7rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .18);
+  border: 1px solid rgba(255, 255, 255, .32);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  font-size: .8rem;
+  font-weight: 700;
+  color: #fff;
+}
+
 /* ===================== Extras: mapa, lista, diário, orçamento e clima ===================== */
 .trip-extras { display: flex; flex-direction: column; gap: .55rem; margin: 0 0 1.1rem; }
 .trip-extra {
