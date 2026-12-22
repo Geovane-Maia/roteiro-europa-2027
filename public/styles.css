@@ -1176,14 +1176,7 @@ body.travel-mode .day-pill { padding: .5rem 1rem; font-size: .82rem; }
   100% { transform: translate3d(var(--drift, 0px), 112vh, 0) rotate(var(--spin, 720deg)); opacity: .9; }
 }
 
-/* ===================== Emergência e anexos ===================== */
-.btn-emergency {
-  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
-  border-color: color-mix(in srgb, var(--danger) 40%, var(--line));
-  color: color-mix(in srgb, var(--danger) 75%, var(--ink));
-  font-weight: 800;
-}
-.btn-emergency:hover { background: color-mix(in srgb, var(--danger) 16%, var(--surface)); border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); }
+/* ===================== Anexos ===================== */
 .emg-head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; flex-wrap: wrap; margin-top: .2rem; }
 .emg-head strong { font-size: .84rem; }
 .attach-hint { font-size: .72rem; color: var(--muted); font-weight: 600; }
@@ -1248,25 +1241,6 @@ body.travel-mode .day-pill { padding: .5rem 1rem; font-size: .82rem; }
   text-align: left;
 }
 .stop-file:hover { border-color: var(--accent); background: var(--accent-soft); }
-.emg-items { display: flex; flex-direction: column; gap: .4rem; }
-.emg-item {
-  display: flex;
-  align-items: center;
-  gap: .45rem;
-  padding: .5rem .6rem;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface-2);
-}
-.emg-item-text { display: flex; flex-direction: column; gap: .05rem; min-width: 0; flex: 1 1 auto; }
-.emg-kind { font-size: .64rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-.emg-item-text strong { font-size: .84rem; }
-.emg-value { font-size: .84rem; overflow-wrap: anywhere; }
-.emg-item-actions { display: flex; gap: .25rem; flex: none; }
-.emg-add { display: flex; gap: .35rem; flex-wrap: wrap; align-items: center; }
-.emg-add select { flex: 0 0 auto; width: auto; padding: .45rem .5rem; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface-2); font-size: .8rem; }
-.emg-add input { flex: 1 1 120px; width: auto; padding: .45rem .6rem; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface-2); font-size: .82rem; }
-.emg-add input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--glow); }
 .file-modal { width: min(760px, 94vw); }
 .file-view {
   min-height: 120px;
