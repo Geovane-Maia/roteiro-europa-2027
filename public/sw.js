@@ -1,18 +1,22 @@
 /* Service worker: guarda o site no aparelho para abrir rápido e sem internet. */
-const VERSION = 'v8';
+const VERSION = 'v9';
 const CORE_CACHE = 'roteiro-core-' + VERSION;
 const EXT_CACHE = 'roteiro-ext-' + VERSION;
 const CORE = [
   './',
   './index.html',
-  './styles.css?v=7',
-  './data.js',
+  './styles.css?v=8',
+  './data.js?v=9',
   './sync-merge.js',
-  './app-v8.js',
+  './app-v9.js',
   './vendor/leaflet/leaflet.js',
   './vendor/leaflet/leaflet.css',
   './vendor/qrcode/qrcode.js',
   './manifest.webmanifest',
+  './covers/paris.jpg',
+  './covers/interlaken.jpg',
+  './covers/florenca.jpg',
+  './covers/roma.jpg',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',

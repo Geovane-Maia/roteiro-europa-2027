@@ -5,7 +5,7 @@ const TRIPS_DATA = [
     "title": "Paris",
     "startDate": "2027-02-27",
     "endDate": "2027-03-02",
-    "cover": "https://ncrqvmuwdkyqgfvcsvdo.supabase.co/storage/v1/object/public/travel-covers/destinations/paris/5a99614e-a17a-4b63-b637-0961bb0e4500.jpg",
+    "cover": "covers/paris.jpg",
     "days": [
       {
         "id": "051c58c3-4d77-4c64-a76d-e5c546f2652e",
@@ -318,7 +318,7 @@ const TRIPS_DATA = [
     "title": "Interlaken",
     "startDate": "2027-03-02",
     "endDate": "2027-03-05",
-    "cover": "https://images.unsplash.com/photo-1605369512616-d19175d49162?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w4NjAyNjF8MHwxfHNlYXJjaHwxfHxJbnRlcmxha2VuJTIwY2l0eXxlbnwxfDB8fHwxNzc5MDU5NzY2fDA&ixlib=rb-4.1.0&q=80&w=1080",
+    "cover": "covers/interlaken.jpg",
     "days": [
       {
         "id": "5176f074-04b4-4192-8fd6-cc3ba44441ce",
@@ -481,7 +481,7 @@ const TRIPS_DATA = [
     "title": "Florença",
     "startDate": "2027-03-05",
     "endDate": "2027-03-08",
-    "cover": "https://images.unsplash.com/photo-1656446297319-22af3a2cb53c?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w4NjAyNjF8MHwxfHNlYXJjaHwxfHxGbG9yZW4lQzMlQTdhJTIwY2l0eXxlbnwxfDB8fHwxNzc1OTM2NDkyfDA&ixlib=rb-4.1.0&q=80&w=1080",
+    "cover": "covers/florenca.jpg",
     "days": [
       {
         "id": "b97f080c-d304-40e4-b643-aecba24aedcd",
@@ -684,7 +684,7 @@ const TRIPS_DATA = [
     "title": "Roma",
     "startDate": "2027-03-08",
     "endDate": "2027-03-12",
-    "cover": "https://ncrqvmuwdkyqgfvcsvdo.supabase.co/storage/v1/object/public/destinations/thomas-bormans-O4Fi5Ca2P8I-unsplash.jpg",
+    "cover": "covers/roma.jpg",
     "days": [
       {
         "id": "c6bfe0dc-4302-4f9d-a6d0-7bb9228d1ac0",

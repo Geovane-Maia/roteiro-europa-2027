@@ -931,6 +931,110 @@ h1, h2, h3, h4, p { margin: 0; }
   border: 1px solid var(--line);
 }
 
+/* ===================== Modo durante a viagem ===================== */
+.today-card {
+  display: flex;
+  flex-direction: column;
+  gap: .7rem;
+  margin-bottom: 1rem;
+  padding: 1.05rem 1.15rem;
+  border-radius: 24px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, var(--surface)), var(--surface) 62%);
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
+  box-shadow: var(--shadow-lg);
+  animation: cardIn .4s cubic-bezier(.22, 1, .36, 1) both;
+}
+.today-head { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.today-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: .22rem .65rem;
+  border-radius: 999px;
+  font-size: .68rem;
+  font-weight: 800;
+  letter-spacing: .1em;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #fff;
+}
+[data-theme="dark"] .today-badge { color: #1a1208; }
+.today-date { font-size: .8rem; font-weight: 700; color: var(--muted); }
+.today-next { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+.today-next-label {
+  font-size: .66rem;
+  font-weight: 800;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--accent-dark);
+}
+[data-theme="dark"] .today-next-label { color: var(--accent-2); }
+.today-next-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.35rem, 4.5vw, 1.9rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -.01em;
+  overflow-wrap: anywhere;
+}
+.today-next-meta { font-size: .84rem; font-weight: 700; color: color-mix(in srgb, var(--ink) 78%, var(--muted)); }
+.today-next-address { font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
+.today-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .15rem; }
+.today-btn { padding: .7rem 1.15rem; font-size: .92rem; min-height: 48px; border-radius: 16px; }
+.today-done {
+  background: linear-gradient(135deg, #22c55e, #15803d);
+  border-color: transparent;
+  color: #fff;
+  font-weight: 800;
+  box-shadow: 0 6px 16px rgba(34, 197, 94, .3);
+}
+.today-done:hover { background: linear-gradient(135deg, #16a34a, #166534); border-color: transparent; color: #fff; }
+.day.is-today {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 12px 30px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.day-title { flex-wrap: wrap; row-gap: .25rem; }
+.today-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: .2rem .6rem;
+  border-radius: 999px;
+  font-size: .64rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  background: var(--accent);
+  color: #fff;
+  flex: none;
+}
+[data-theme="dark"] .today-tag { color: #1a1208; }
+.day-pill.is-today:not(.active) {
+  border-color: var(--accent);
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+}
+[data-theme="dark"] .day-pill.is-today:not(.active) { color: var(--accent-2); }
+.next-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: .12rem .5rem;
+  border-radius: 999px;
+  margin: 0 .35rem .3rem 0;
+  font-size: .62rem;
+  font-weight: 800;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #fff;
+  vertical-align: middle;
+}
+[data-theme="dark"] .next-tag { color: #1a1208; }
+.stop.is-next {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent), var(--shadow-sm);
+}
+body.travel-mode .icon-btn { width: 44px; height: 44px; font-size: 1rem; border-radius: 13px; }
+body.travel-mode .stop-check input { width: 28px; height: 28px; }
+body.travel-mode .day-pill { padding: .5rem 1rem; font-size: .82rem; }
+
 /* ===================== Diálogos ===================== */
 .modal {
   border: 1px solid var(--line);
@@ -1101,6 +1205,8 @@ h1, h2, h3, h4, p { margin: 0; }
   .day { padding: .9rem .8rem 1rem; border-radius: 20px; }
   .day-map { height: 210px; }
   .geo-map { height: 170px; }
+  .today-card { padding: .9rem .85rem 1rem; border-radius: 20px; }
+  .today-btn { flex: 1 1 auto; }
   .map-bar { padding: .55rem .6rem; }
   .map-routes { width: 100%; }
   .map-routes .btn-route { flex: 1 1 auto; }
