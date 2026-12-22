@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
   <header class="topbar">
@@ -36,6 +36,8 @@
         <button id="btn-sync" class="btn btn-sync" type="button" title="Sincronizar o roteiro entre computador e celular">☁️ <span id="sync-label">Sincronizar</span></button>
         <button id="btn-export" class="btn" type="button" title="Baixar uma cópia do roteiro em arquivo">Exportar</button>
         <button id="btn-reset" class="btn btn-ghost" type="button" title="Voltar ao roteiro original">Restaurar</button>
+        <button id="btn-undo" class="btn btn-icon" type="button" title="Desfazer" aria-label="Desfazer" disabled>↶</button>
+        <button id="btn-redo" class="btn btn-icon" type="button" title="Refazer" aria-label="Refazer" disabled>↷</button>
         <button id="btn-theme" class="btn btn-icon" type="button" title="Alternar tema claro e escuro" aria-label="Alternar tema claro e escuro">🌙</button>
       </div>
     </div>
@@ -90,6 +92,14 @@
       <label>Endereço ou local
         <input name="address" maxlength="200" placeholder="Rua, cidade" autocomplete="off">
       </label>
+      <div class="geo-row">
+        <button type="button" class="btn btn-small" id="btn-geo">📍 Buscar no mapa</button>
+        <span id="geo-status" class="geo-status" role="status"></span>
+      </div>
+      <div id="geo-map-wrap" class="geo-map-wrap" hidden>
+        <div id="geo-map" class="geo-map" aria-label="Mapa para ajustar o ponto da parada"></div>
+        <p class="geo-hint">Arraste o marcador ou toque no mapa para ajustar o ponto.</p>
+      </div>
       <label>Observações
         <textarea name="note" rows="3" maxlength="500" placeholder="Ingresso, reserva, dica..."></textarea>
       </label>
@@ -126,6 +136,7 @@
   <script src="data.js"></script>
   <script src="vendor/leaflet/leaflet.js"></script>
   <script src="vendor/qrcode/qrcode.js"></script>
-  <script src="app-v7.js"></script>
+  <script src="sync-merge.js"></script>
+  <script src="app-v8.js"></script>
 </body>
 </html>
