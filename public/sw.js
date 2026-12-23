@@ -1,5 +1,5 @@
 /* Service worker: guarda o site no aparelho para abrir rápido e sem internet. */
-const VERSION = 'v17';
+const VERSION = 'v23';
 const CORE_CACHE = 'roteiro-core-' + VERSION;
 const EXT_CACHE = 'roteiro-ext-' + VERSION;
 const CORE = [
@@ -104,4 +104,43 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(cacheFirst(request));
+});
+
+// Baixa imagens do mapa (blocos do OpenStreetMap) e guarda no cache para abrir sem internet.
+async function cacheTiles(urls, port) {
+  const cache = await caches.open(EXT_CACHE);
+  const queue = urls.slice();
+  let done = 0, saved = 0, failed = 0;
+  port.postMessage({ type: 'start', total: urls.length });
+  async function worker() {
+    while (queue.length) {
+      const url = queue.shift();
+      try {
+        const hit = await cache.match(url);
+        if (hit) {
+          saved++;
+        } else {
+          const res = await fetch(new Request(url, { mode: 'no-cors', credentials: 'omit' }));
+          if (res && (res.type === 'opaque' || res.ok)) {
+            await cache.put(url, res);
+            saved++;
+          } else {
+            failed++;
+          }
+        }
+      } catch (e) { failed++; }
+      done++;
+      port.postMessage({ type: 'progress', done, total: urls.length, saved, failed });
+    }
+  }
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  port.postMessage({ type: 'done', done, total: urls.length, saved, failed });
+}
+
+self.addEventListener('message', (event) => {
+  const data = event.data || {};
+  const port = event.ports && event.ports[0];
+  if (data.type === 'cache-tiles' && port) {
+    event.waitUntil(cacheTiles(Array.isArray(data.urls) ? data.urls : [], port));
+  }
 });

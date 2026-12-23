@@ -34,6 +34,7 @@
         <button id="btn-add-trip" class="btn btn-primary" type="button">+ Nova viagem</button>
         <button id="btn-install" class="btn btn-install" type="button" hidden>📲 Instalar app</button>
         <button id="btn-sync" class="btn btn-sync" type="button" title="Sincronizar o roteiro entre computador e celular">☁️ <span id="sync-label">Sincronizar</span></button>
+        <button id="btn-timeline" class="btn" type="button" title="Linha do tempo das fotos da viagem">📸 Fotos</button>
         <button id="btn-export" class="btn" type="button" title="Baixar uma cópia do roteiro em arquivo">Exportar</button>
         <button id="btn-print" class="btn" type="button" title="Imprimir ou salvar o roteiro em PDF">🖨️ Imprimir</button>
         <button id="btn-reset" class="btn btn-ghost" type="button" title="Voltar ao roteiro original">Restaurar</button>
@@ -133,6 +134,17 @@
         <p class="attach-empty" id="attach-new-hint" hidden>Salve a parada e edite de novo para anexar ingressos.</p>
         <div id="stop-files-list" class="attach-list"></div>
       </div>
+      <div class="attach-box photo-box" id="stop-photo-box">
+        <div class="attach-head"><strong>📸 Fotos da parada</strong><span class="attach-hint">Entram na linha do tempo. Ficam só neste aparelho.</span></div>
+        <input id="stop-camera-input" type="file" accept="image/*" capture="environment" hidden>
+        <input id="stop-gallery-input" type="file" accept="image/*" multiple hidden>
+        <div class="photo-buttons" id="stop-photo-buttons">
+          <button type="button" class="btn btn-small btn-primary" id="btn-camera">📷 Tirar foto</button>
+          <button type="button" class="btn btn-small" id="btn-gallery">🖼️ Galeria</button>
+        </div>
+        <p class="attach-empty" id="photos-new-hint" hidden>Salve a parada e edite de novo para adicionar fotos.</p>
+        <div id="stop-photos-list" class="photo-edit-grid"></div>
+      </div>
       <div class="dialog-actions">
         <button type="button" class="btn btn-ghost" data-close>Cancelar</button>
         <button type="submit" class="btn btn-primary">Salvar</button>
@@ -205,6 +217,19 @@
         <button type="submit" class="btn btn-primary">Criar viagem</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="timeline-dialog" class="modal timeline-modal" aria-labelledby="timeline-title">
+    <div class="timeline-panel">
+      <div class="timeline-head">
+        <div>
+          <h3 id="timeline-title">📸 Linha do tempo</h3>
+          <p id="timeline-sub" class="dialog-sub"></p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-small" data-close>Fechar</button>
+      </div>
+      <div id="timeline-body" class="timeline-body"></div>
+    </div>
   </dialog>
 
   <script src="data.js?v=9"></script>

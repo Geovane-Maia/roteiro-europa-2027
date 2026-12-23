@@ -459,6 +459,7 @@
     try {
       rebuildFileIndex(await filesGetAll());
     } catch (e) { fileIndex = {}; }
+    await loadPhotoDeleted();
     if (Object.keys(fileIndex).length) {
       renderDays();
       renderStopFiles();
@@ -559,6 +560,547 @@
       view.innerHTML = '<p class="attach-empty">Este tipo de arquivo não abre aqui. Use “Abrir em nova aba”.</p>';
     }
     if (!dlg.open) dlg.showModal();
+  }
+
+  /* ---------- Fotos das paradas e linha do tempo ---------- */
+  // Ficam no IndexedDB com o dono "photo:<id da parada>". Não vão para a sincronização.
+  const PHOTO_MAX_INPUT = 20 * 1024 * 1024;
+  const PHOTO_MAX_SIDE = 1600;
+  const photoUrlBuckets = { day: [], dialog: [], timeline: [] };
+
+  function photoOwner(stopId) {
+    return 'photo:' + stopId;
+  }
+
+  function revokePhotoUrls(bucket) {
+    photoUrlBuckets[bucket].forEach((u) => { try { URL.revokeObjectURL(u); } catch (e) { /* ignora */ } });
+    photoUrlBuckets[bucket] = [];
+  }
+
+  function loadPhotoThumbs(root, bucket) {
+    if (!root) return;
+    root.querySelectorAll('img[data-photo-thumb]').forEach((img) => {
+      if (img.dataset.loaded) return;
+      img.dataset.loaded = '1';
+      const id = img.getAttribute('data-photo-thumb');
+      fileGet(id).then((rec) => {
+        if (!rec || !rec.blob) return;
+        const u = URL.createObjectURL(rec.blob);
+        photoUrlBuckets[bucket].push(u);
+        img.src = u;
+      }).catch(() => { /* ignora */ });
+    });
+  }
+
+  // Diminui a foto antes de guardar: no máximo 1600 px no lado maior, JPEG 82%.
+  function shrinkPhoto(file) {
+    return new Promise((resolve) => {
+      if (!/^image\//i.test(file.type || '') || /gif/i.test(file.type || '')) { resolve(file); return; }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        try {
+          const w = img.naturalWidth || img.width;
+          const h = img.naturalHeight || img.height;
+          if (!w || !h) { resolve(file); return; }
+          const scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(w, h));
+          if (scale === 1 && file.size <= 600 * 1024) { resolve(file); return; }
+          const cw = Math.max(1, Math.round(w * scale));
+          const ch = Math.max(1, Math.round(h * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.drawImage(img, 0, 0, cw, ch);
+          canvas.toBlob((blob) => {
+            resolve(blob && blob.size < file.size ? blob : file);
+          }, 'image/jpeg', 0.82);
+        } catch (e) { resolve(file); }
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+      img.src = url;
+    });
+  }
+
+  async function addPhotos(stopId, fileList) {
+    if (!stopId || !fileList || !fileList.length) return 0;
+    const owner = photoOwner(stopId);
+    let added = 0;
+    for (const f of Array.from(fileList)) {
+      if (!f) continue;
+      if (!/^image\//i.test(f.type || '') && !/\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f.name || '')) { toast('📷 Só aceito fotos'); continue; }
+      if (f.size > PHOTO_MAX_INPUT) { toast('📷 ' + (f.name || 'foto') + ' é grande demais'); continue; }
+      let blob = f;
+      try { blob = await shrinkPhoto(f); } catch (e) { blob = f; }
+      if (blob.size > PHOTO_SYNC_MAX_BYTES) {
+        try {
+          const fitted = await fitPhotoForSync(blob);
+          if (fitted.blob) blob = fitted.blob;
+        } catch (e) { /* mantém a foto como está; a sincronização avisa se não couber */ }
+      }
+      const keptName = blob === f;
+      const rec = {
+        id: uid(),
+        owner: owner,
+        name: keptName ? String(f.name || 'foto').slice(0, 120) : ('foto-' + Date.now() + '-' + (added + 1) + '.jpg'),
+        type: blob.type || f.type || 'image/jpeg',
+        size: blob.size || f.size || 0,
+        addedAt: Date.now() + added,
+        blob: blob
+      };
+      try {
+        await filePut(rec);
+        if (!fileIndex[owner]) fileIndex[owner] = [];
+        fileIndex[owner].push(fileMeta(rec));
+        added++;
+      } catch (e) {
+        toast('Não consegui guardar a foto. O espaço do aparelho pode estar cheio.');
+      }
+    }
+    if (added) {
+      toast(added === 1 ? '📸 Foto guardada' : '📸 ' + added + ' fotos guardadas');
+      if (sync.code) scheduleSyncPush();
+    }
+    return added;
+  }
+
+  async function removePhoto(id) {
+    const rec = await fileGet(id).catch(() => null);
+    if (!rec) return;
+    if (!window.confirm('Remover esta foto?')) return;
+    try { await fileDelete(id); } catch (e) { /* ignora */ }
+    if (fileIndex[rec.owner]) fileIndex[rec.owner] = fileIndex[rec.owner].filter((f) => f.id !== id);
+    if (sync.code) {
+      photoDeleted[id] = Date.now();
+      savePhotoDeleted();
+      scheduleSyncPush();
+    }
+    renderDays();
+    renderStopPhotos();
+    if (isTimelineOpen()) refreshTimeline();
+    toast('📸 Foto removida');
+  }
+
+  function stopPhotosHtml(stopId) {
+    const photos = filesOf(photoOwner(stopId));
+    if (!photos.length) return '';
+    return '<div class="stop-photos">' + photos.map((p) =>
+      '<button type="button" class="stop-photo" data-open-file="' + esc(p.id) + '" title="Abrir foto"><img data-photo-thumb="' + esc(p.id) + '" alt="Foto de ' + esc(p.name) + '"></button>'
+    ).join('') + '</div>';
+  }
+
+  function renderStopPhotos() {
+    const list = document.getElementById('stop-photos-list');
+    if (!list) return;
+    revokePhotoUrls('dialog');
+    const photos = stopFilesOwner ? filesOf(photoOwner(stopFilesOwner)) : [];
+    if (!photos.length) {
+      list.innerHTML = '<p class="attach-empty">Nenhuma foto ainda.</p>';
+      return;
+    }
+    list.innerHTML = photos.map((p) =>
+      '<span class="photo-edit">' +
+        '<button type="button" class="photo-edit-open" data-open-file="' + esc(p.id) + '" title="Abrir foto"><img data-photo-thumb="' + esc(p.id) + '" alt="Foto da parada"></button>' +
+        '<button type="button" class="photo-edit-del" data-del-photo="' + esc(p.id) + '" title="Remover foto" aria-label="Remover foto">✕</button>' +
+      '</span>'
+    ).join('');
+    loadPhotoThumbs(list, 'dialog');
+  }
+
+  function timelineGroups(trip) {
+    const groups = [];
+    trip.days.forEach((day, dayIndex) => {
+      const items = [];
+      day.stops.forEach((stop) => {
+        filesOf(photoOwner(stop.id)).forEach((p) => items.push({ photo: p, stop: stop }));
+      });
+      items.sort((a, b) => (a.photo.addedAt || 0) - (b.photo.addedAt || 0));
+      if (items.length) groups.push({ day: day, dayIndex: dayIndex, items: items });
+    });
+    return groups;
+  }
+
+  function timelineHtml(trip) {
+    return timelineGroups(trip).map((g) =>
+      '<section class="tl-day">' +
+        '<header class="tl-day-head"><span class="tl-day-num">Dia ' + (g.dayIndex + 1) + '</span>' +
+          '<h4>' + esc(fmtLong(g.day.date)) + '</h4>' +
+          '<span class="tl-day-count">' + g.items.length + (g.items.length === 1 ? ' foto' : ' fotos') + '</span></header>' +
+        '<ol class="tl-list">' +
+          g.items.map((it) => {
+            const d = new Date(it.photo.addedAt || 0);
+            const time = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+            const cat = catOf(it.stop.category);
+            return '<li class="tl-item">' +
+              '<span class="tl-dot" style="--tl:' + cat.color + '" aria-hidden="true"></span>' +
+              '<button type="button" class="tl-photo" data-open-file="' + esc(it.photo.id) + '" title="Ver foto em tamanho grande"><img data-photo-thumb="' + esc(it.photo.id) + '" alt="Foto de ' + esc(it.stop.title) + '"></button>' +
+              '<div class="tl-info">' +
+                '<strong>' + esc(it.stop.title) + '</strong>' +
+                '<span class="tl-meta">' + cat.icon + ' ' + esc(cat.label) + ' · ' + time + '</span>' +
+              '</div>' +
+              '<button type="button" class="tl-del" data-del-photo="' + esc(it.photo.id) + '" title="Remover foto" aria-label="Remover foto">✕</button>' +
+            '</li>';
+          }).join('') +
+        '</ol>' +
+      '</section>'
+    ).join('');
+  }
+
+  function isTimelineOpen() {
+    const dlg = document.getElementById('timeline-dialog');
+    return !!(dlg && dlg.open);
+  }
+
+  function refreshTimeline() {
+    const body = document.getElementById('timeline-body');
+    const sub = document.getElementById('timeline-sub');
+    const trip = activeTrip();
+    if (!body || !trip) return;
+    revokePhotoUrls('timeline');
+    const groups = timelineGroups(trip);
+    const total = groups.reduce((n, g) => n + g.items.length, 0);
+    if (sub) sub.textContent = trip.title + ' · ' + total + (total === 1 ? ' foto' : ' fotos');
+    if (total) {
+      body.innerHTML = timelineHtml(trip) + '<p id="timeline-sync-note" class="tl-sync"></p>';
+    } else {
+      body.innerHTML = '<div class="tl-empty"><span aria-hidden="true">📷</span><p>Nenhuma foto ainda.</p>' +
+        '<p class="attach-empty">Abra uma parada, toque em ✏️ Editar e depois em “📷 Tirar foto”. As fotos aparecem aqui em ordem, dia por dia.</p></div>' +
+        '<p id="timeline-sync-note" class="tl-sync"></p>';
+    }
+    loadPhotoThumbs(body, 'timeline');
+    updatePhotoSyncUi();
+  }
+
+  function openTimeline() {
+    const dlg = document.getElementById('timeline-dialog');
+    if (!dlg) return;
+    refreshTimeline();
+    if (!dlg.open) dlg.showModal();
+  }
+
+  /* ---------- Sincronização das fotos (nuvem) ---------- */
+  const PHOTO_DEL_KEY = 'roteiro-photo-del-v1';
+  const PHOTO_SYNC_MAX_BYTES = 1800000; // foto maior que isso é reduzida antes de ir para a nuvem
+  const PHOTO_SYNC_MAX_CHARS = 2400000; // limite do texto em base64 enviado à nuvem
+  let photoDeleted = {};
+  let photoSync = { running: false, lastAt: 0, error: '', problems: [], again: false };
+
+  function savePhotoDeleted() {
+    try { localStorage.setItem(PHOTO_DEL_KEY, JSON.stringify(photoDeleted)); } catch (e) { /* ignora */ }
+    idbSet('photoDeleted', photoDeleted).catch(() => {});
+  }
+
+  async function loadPhotoDeleted() {
+    try {
+      const raw = localStorage.getItem(PHOTO_DEL_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') photoDeleted = parsed;
+      }
+    } catch (e) { /* ignora */ }
+    try {
+      const saved = await idbGet('photoDeleted');
+      if (saved && typeof saved === 'object') {
+        Object.keys(saved).forEach((id) => {
+          if (!photoDeleted[id] || Number(saved[id]) > Number(photoDeleted[id])) photoDeleted[id] = saved[id];
+        });
+      }
+    } catch (e) { /* sem backup */ }
+  }
+
+  function photoCount() {
+    return Object.keys(fileIndex).reduce((n, k) => n + (k.indexOf('photo:') === 0 ? fileIndex[k].length : 0), 0);
+  }
+
+  function findPhotoMeta(id) {
+    const owners = Object.keys(fileIndex);
+    for (let i = 0; i < owners.length; i++) {
+      if (owners[i].indexOf('photo:') !== 0) continue;
+      const hit = fileIndex[owners[i]].find((f) => f.id === id);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  function indexAddMeta(rec) {
+    if (!fileIndex[rec.owner]) fileIndex[rec.owner] = [];
+    const list = fileIndex[rec.owner];
+    if (!list.some((f) => f.id === rec.id)) list.push(fileMeta(rec));
+    list.sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+  }
+
+  function indexRemoveMeta(id, owner) {
+    if (fileIndex[owner]) fileIndex[owner] = fileIndex[owner].filter((f) => f.id !== id);
+  }
+
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => {
+        const s = String(fr.result || '');
+        resolve(s.slice(s.indexOf(',') + 1));
+      };
+      fr.onerror = () => reject(fr.error || new Error('leitura'));
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  function base64ToBlob(data, type) {
+    const bin = atob(data);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: type || 'image/jpeg' });
+  }
+
+  // Reduz uma imagem para JPEG com o lado maior e a qualidade pedidos. Diz também se a imagem abriu.
+  function encodeJpeg(blob, maxSide, quality) {
+    return new Promise((resolve) => {
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        try {
+          const w = img.naturalWidth || img.width;
+          const h = img.naturalHeight || img.height;
+          if (!w || !h) { resolve({ blob: null, decoded: true }); return; }
+          const scale = Math.min(1, maxSide / Math.max(w, h));
+          const cw = Math.max(1, Math.round(w * scale));
+          const ch = Math.max(1, Math.round(h * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.drawImage(img, 0, 0, cw, ch);
+          canvas.toBlob((b) => resolve({ blob: b && b.size ? b : null, decoded: true }), 'image/jpeg', quality);
+        } catch (e) { resolve({ blob: null, decoded: true }); }
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); resolve({ blob: null, decoded: false }); };
+      img.src = url;
+    });
+  }
+
+  // Tenta deixar qualquer foto abaixo do limite da nuvem. Devolve { blob } ou { blob: null, error: 'size' | 'decode' }.
+  async function fitPhotoForSync(blob) {
+    if (blob.size <= PHOTO_SYNC_MAX_BYTES) return { blob: blob };
+    const tries = [[1600, 0.8], [1280, 0.72], [1024, 0.64], [800, 0.55], [640, 0.45], [480, 0.4]];
+    let decodedAny = false;
+    for (let i = 0; i < tries.length; i++) {
+      const out = await encodeJpeg(blob, tries[i][0], tries[i][1]);
+      if (out.decoded) decodedAny = true;
+      if (out.blob && out.blob.size <= PHOTO_SYNC_MAX_BYTES) return { blob: out.blob };
+    }
+    return { blob: null, error: decodedAny ? 'size' : 'decode' };
+  }
+
+  function updatePhotoMeta(rec) {
+    const list = fileIndex[rec.owner] || [];
+    const hit = list.find((f) => f.id === rec.id);
+    if (hit) {
+      hit.size = rec.size;
+      hit.type = rec.type;
+    }
+  }
+
+  function photoProblemText() {
+    const list = photoSync.problems || [];
+    if (!list.length) return '';
+    if (list.length === 1) {
+      return '⚠ “' + list[0].name + '” não foi para a nuvem: ' + list[0].reason + '. Ela continua salva neste aparelho.';
+    }
+    return '⚠ ' + list.length + ' fotos não foram para a nuvem: ' + list[0].reason + '. Elas continuam salvas neste aparelho.';
+  }
+
+  function photoSyncText() {
+    const n = photoCount();
+    if (!sync.code) {
+      if (!n) return 'Nenhuma foto ainda';
+      return n + (n === 1 ? ' foto só neste aparelho. Ative a sincronização para guardar na nuvem.' : ' fotos só neste aparelho. Ative a sincronização para guardar na nuvem.');
+    }
+    if (photoSync.running) return '☁️ Sincronizando fotos...';
+    if (photoSync.error === 'old') return '⚠ O servidor precisa ser atualizado para guardar fotos na nuvem.';
+    if (photoSync.error) return '⚠ Não consegui sincronizar as fotos agora. Tento de novo em instantes.';
+    if (!n) return 'Nenhuma foto ainda';
+    const problem = photoProblemText();
+    if (problem) return problem;
+    if (navigator.onLine === false) return n + (n === 1 ? ' foto guardada neste aparelho. Sem internet: envio à nuvem quando conectar.' : ' fotos guardadas neste aparelho. Sem internet: envio à nuvem quando conectar.');
+    if (!photoSync.lastAt) return '☁️ ' + n + (n === 1 ? ' foto aguardando envio à nuvem' : ' fotos aguardando envio à nuvem');
+    return '✓ ' + n + (n === 1 ? ' foto guardada neste aparelho e na nuvem' : ' fotos guardadas neste aparelho e na nuvem');
+  }
+
+  function updatePhotoSyncUi() {
+    const info = document.getElementById('photo-sync-info');
+    if (info) info.textContent = photoSyncText();
+    const note = document.getElementById('timeline-sync-note');
+    if (note) {
+      note.textContent = photoSyncText();
+      const bad = !!(photoSync.error || (photoSync.problems && photoSync.problems.length));
+      note.className = 'tl-sync' + (bad ? ' err' : (sync.code && !photoSync.running && photoCount() ? ' ok' : ''));
+    }
+  }
+
+  async function photoApiList() {
+    const res = await fetch(API_BASE + '/photos/' + encodeURIComponent(sync.code), {
+      headers: { 'Accept': 'application/json' },
+      cache: 'no-store'
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error('http ' + res.status);
+    const data = await res.json();
+    return data && Array.isArray(data.photos) ? data.photos : [];
+  }
+
+  async function photoApiGet(id) {
+    const res = await fetch(API_BASE + '/photo/' + encodeURIComponent(sync.code) + '/' + encodeURIComponent(id), {
+      headers: { 'Accept': 'application/json' },
+      cache: 'no-store'
+    });
+    if (!res.ok) throw new Error('http ' + res.status);
+    return res.json();
+  }
+
+  async function photoApiPut(rec, data) {
+    const res = await fetch(API_BASE + '/photo/' + encodeURIComponent(sync.code) + '/' + encodeURIComponent(rec.id), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify({ owner: rec.owner, name: rec.name, type: rec.type, addedAt: rec.addedAt, size: rec.size, data: data })
+    });
+    if (!res.ok) throw new Error('http ' + res.status);
+  }
+
+  async function photoApiDelete(id) {
+    const res = await fetch(API_BASE + '/photo/' + encodeURIComponent(sync.code) + '/' + encodeURIComponent(id), {
+      method: 'DELETE',
+      cache: 'no-store'
+    });
+    if (res.status === 404) return false;
+    if (!res.ok) throw new Error('http ' + res.status);
+    return true;
+  }
+
+  async function syncPhotos() {
+    if (!sync.code || navigator.onLine === false) return;
+    if (photoSync.running) { photoSync.again = true; return; }
+    photoSync.running = true;
+    photoSync.error = '';
+    photoSync.problems = [];
+    updatePhotoSyncUi();
+    let changed = false;
+    let received = 0;
+    let pushed = 0;
+    try {
+      // 1) Remoções feitas neste aparelho saem também da nuvem.
+      const pendingDel = Object.keys(photoDeleted);
+      for (let i = 0; i < pendingDel.length; i++) {
+        await photoApiDelete(pendingDel[i]);
+        delete photoDeleted[pendingDel[i]];
+        savePhotoDeleted();
+      }
+      // 2) Lista de fotos que estão na nuvem.
+      const list = await photoApiList();
+      if (list === null) { photoSync.error = 'old'; return; }
+      const remote = {};
+      list.forEach((r) => { if (r && r.id) remote[r.id] = r; });
+      // 3) Fotos deste aparelho: apaga as removidas na nuvem e envia as que faltam.
+      const owners = Object.keys(fileIndex).filter((k) => k.indexOf('photo:') === 0);
+      for (let i = 0; i < owners.length; i++) {
+        const metas = fileIndex[owners[i]].slice();
+        for (let j = 0; j < metas.length; j++) {
+          const meta = metas[j];
+          const r = remote[meta.id];
+          if (r && r.deleted) {
+            try { await fileDelete(meta.id); } catch (e) { /* ignora */ }
+            indexRemoveMeta(meta.id, owners[i]);
+            changed = true;
+            continue;
+          }
+          if (r) continue;
+          let rec = await fileGet(meta.id).catch(() => null);
+          if (!rec || !rec.blob) {
+            photoSync.problems.push({ id: meta.id, name: meta.name || 'foto', reason: 'o conteúdo dela não está guardado neste aparelho' });
+            continue;
+          }
+          if (rec.blob.size > PHOTO_SYNC_MAX_BYTES) {
+            const fitted = await fitPhotoForSync(rec.blob);
+            if (!fitted.blob) {
+              photoSync.problems.push({
+                id: rec.id,
+                name: rec.name || meta.name || 'foto',
+                reason: fitted.error === 'decode'
+                  ? 'é grande demais para a nuvem e o navegador não conseguiu abrir a imagem para reduzir'
+                  : 'é grande demais para a nuvem e mesmo reduzida passou do limite'
+              });
+              continue;
+            }
+            rec = {
+              id: rec.id,
+              owner: rec.owner,
+              name: rec.name,
+              type: fitted.blob.type || 'image/jpeg',
+              size: fitted.blob.size,
+              addedAt: rec.addedAt,
+              blob: fitted.blob
+            };
+            try { await filePut(rec); updatePhotoMeta(rec); changed = true; } catch (e) { /* envia o blob reduzido mesmo assim */ }
+          }
+          let data = '';
+          try { data = await blobToBase64(rec.blob); } catch (e) { data = ''; }
+          if (!data) {
+            photoSync.problems.push({ id: rec.id, name: rec.name || 'foto', reason: 'não consegui ler a foto para enviar' });
+            continue;
+          }
+          if (data.length > PHOTO_SYNC_MAX_CHARS) {
+            photoSync.problems.push({ id: rec.id, name: rec.name || 'foto', reason: 'é grande demais para a nuvem' });
+            continue;
+          }
+          await photoApiPut(rec, data);
+          pushed++;
+        }
+      }
+      // 4) Fotos novas da nuvem: baixa para este aparelho.
+      for (let i = 0; i < list.length; i++) {
+        const r = list[i];
+        if (!r || !r.id || r.deleted) continue;
+        if (findPhotoMeta(r.id)) continue;
+        const full = await photoApiGet(r.id);
+        if (!full || typeof full.data !== 'string') continue;
+        let blob;
+        try { blob = base64ToBlob(full.data, full.type); } catch (e) { continue; }
+        const rec = {
+          id: r.id,
+          owner: full.owner || r.owner || '',
+          name: full.name || r.name || 'foto.jpg',
+          type: full.type || r.type || 'image/jpeg',
+          size: blob.size || 0,
+          addedAt: Number(full.addedAt || r.addedAt) || Date.now(),
+          blob: blob
+        };
+        if (!rec.owner) continue;
+        await filePut(rec);
+        indexAddMeta(rec);
+        received++;
+        changed = true;
+      }
+      photoSync.lastAt = Date.now();
+      if (changed) {
+        renderDays();
+        renderStopPhotos();
+        if (isTimelineOpen()) refreshTimeline();
+      }
+      if (received) toast('📸 ' + received + (received === 1 ? ' foto recebida da nuvem' : ' fotos recebidas da nuvem'));
+      else if (pushed) toast('☁️ ' + pushed + (pushed === 1 ? ' foto enviada à nuvem' : ' fotos enviadas à nuvem'));
+    } catch (err) {
+      photoSync.error = 'error';
+    } finally {
+      photoSync.running = false;
+      updatePhotoSyncUi();
+      if (photoSync.again) { photoSync.again = false; syncPhotos(); }
+    }
   }
 
   /* ---------- Desfazer e refazer ---------- */
@@ -1157,6 +1699,8 @@
         if (latlngs.length === 1) map.setView(latlngs[0], 15);
         else map.fitBounds(L.latLngBounds(latlngs), { padding: [28, 28], maxZoom: 16 });
         setTimeout(() => { try { map.invalidateSize(); } catch (e) { /* ignora */ } }, 80);
+        addLocateControl(map);
+        if (lastUserLoc) drawUserLocation(map, lastUserLoc);
         activeMaps.push(map);
       } catch (e) { /* mapa indisponível: o restante do dia continua funcionando */ }
     });
@@ -1237,6 +1781,12 @@
     const items = Array.isArray(trip.list) ? trip.list : [];
     const count = items.length ? items.filter((i) => i.done).length + '/' + items.length : 'vazia';
     return '<div class="trip-extras">' +
+      '<div class="trip-extra offline-card" id="offline-maps-card">' +
+        '<div class="offline-body">' +
+          '<button type="button" class="btn btn-small" data-act="offline-maps" id="btn-offline-maps">📥 Baixar mapas para uso offline</button>' +
+          '<span id="offline-status" class="offline-status" role="status" aria-live="polite"></span>' +
+        '</div>' +
+      '</div>' +
       '<details class="trip-extra trip-map-card" id="trip-map-card">' +
         '<summary class="extra-head"><span class="extra-title"><span class="extra-caret" aria-hidden="true">▸</span> 🗺️ <strong>Mapa da viagem</strong></span>' +
           '<span class="extra-count">' + located + (located === 1 ? ' parada' : ' paradas') + '</span></summary>' +
@@ -1304,6 +1854,8 @@
       if (latlngs.length === 1) map.setView(latlngs[0], 14);
       else map.fitBounds(L.latLngBounds(latlngs), { padding: [30, 30], maxZoom: 15 });
       setTimeout(() => { try { map.invalidateSize(); } catch (e) { /* ignora */ } }, 80);
+      addLocateControl(map);
+      if (lastUserLoc) drawUserLocation(map, lastUserLoc);
       tripMap = map;
     } catch (e) {
       el.innerHTML = '<p class="map-empty">O mapa não carregou agora.</p>';
@@ -1311,10 +1863,285 @@
   }
 
   function setupTripExtras() {
+    applyOfflineUi();
     const card = document.getElementById('trip-map-card');
     if (!card) return;
     card.addEventListener('toggle', () => { if (card.open) initTripMap(); });
     if (card.open) setTimeout(initTripMap, 50);
+  }
+
+  /* ---------- Mapas para uso offline ---------- */
+  const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  const OFFLINE_MAX_TILES = 6000;
+  const OFFLINE_IDLE_HINT = 'Salva as imagens do mapa de todas as cidades e paradas do roteiro. Precisa de internet agora.';
+  let offline = { busy: false, done: 0, total: 0, saved: 0, failed: 0, status: '', cls: '' };
+
+  function tileX(lng, z) {
+    return Math.floor(((lng + 180) / 360) * Math.pow(2, z));
+  }
+
+  function tileY(lat, z) {
+    const r = (lat * Math.PI) / 180;
+    return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * Math.pow(2, z));
+  }
+
+  function addTileBox(set, z, latMin, latMax, lngMin, lngMax) {
+    const maxIndex = Math.pow(2, z) - 1;
+    const clamp = (n) => Math.max(0, Math.min(maxIndex, n));
+    const x0 = clamp(tileX(lngMin, z));
+    const x1 = clamp(tileX(lngMax, z));
+    const y0 = clamp(tileY(latMax, z));
+    const y1 = clamp(tileY(latMin, z));
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) {
+        set.add(TILE_URL.replace('{z}', z).replace('{x}', x).replace('{y}', y));
+      }
+    }
+  }
+
+  function addTileRadius(set, lat, lng, meters, z) {
+    const dLat = meters / 111320;
+    const dLng = meters / (111320 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
+    addTileBox(set, z, lat - dLat, lat + dLat, lng - dLng, lng + dLng);
+  }
+
+  // Monta a lista de imagens: vista geral de cada cidade (zoom 13 a 15) e detalhe a pé ao redor de cada parada (zoom 16 e 17).
+  function offlineTileUrls() {
+    const set = new Set();
+    (state.trips || []).forEach((trip) => {
+      const stops = [];
+      (trip.days || []).forEach((d) => (d.stops || []).forEach((s) => { if (hasCoords(s)) stops.push(s); }));
+      const used = new Array(stops.length).fill(false);
+      for (let i = 0; i < stops.length; i++) {
+        if (used[i]) continue;
+        const queue = [i];
+        used[i] = true;
+        const group = [];
+        while (queue.length) {
+          const k = queue.pop();
+          group.push(stops[k]);
+          for (let j = 0; j < stops.length; j++) {
+            if (!used[j] && haversineM(stops[k].lat, stops[k].lng, stops[j].lat, stops[j].lng) <= 8000) {
+              used[j] = true;
+              queue.push(j);
+            }
+          }
+        }
+        const lats = group.map((s) => s.lat);
+        const lngs = group.map((s) => s.lng);
+        const pad = 0.003;
+        const latMin = Math.min.apply(null, lats) - pad;
+        const latMax = Math.max.apply(null, lats) + pad;
+        const lngMin = Math.min.apply(null, lngs) - pad;
+        const lngMax = Math.max.apply(null, lngs) + pad;
+        [13, 14, 15].forEach((z) => addTileBox(set, z, latMin, latMax, lngMin, lngMax));
+      }
+      stops.forEach((s) => {
+        addTileRadius(set, s.lat, s.lng, 550, 16);
+        addTileRadius(set, s.lat, s.lng, 300, 17);
+      });
+    });
+    return Array.from(set);
+  }
+
+  function applyOfflineUi() {
+    const btn = document.getElementById('btn-offline-maps');
+    const status = document.getElementById('offline-status');
+    if (!status) return;
+    if (offline.busy) {
+      const pct = offline.total ? Math.floor((offline.done / offline.total) * 100) : 0;
+      if (btn) { btn.disabled = true; btn.textContent = '📥 Baixando… ' + pct + '%'; }
+      status.textContent = 'Salvando o mapa: ' + offline.done + ' de ' + offline.total + ' imagens.';
+      status.className = 'offline-status';
+      return;
+    }
+    if (btn) { btn.disabled = false; btn.textContent = '📥 Baixar mapas para uso offline'; }
+    if (!offline.status) {
+      status.textContent = OFFLINE_IDLE_HINT;
+      status.className = 'offline-status';
+    } else {
+      status.textContent = offline.status;
+      status.className = 'offline-status' + (offline.cls ? ' ' + offline.cls : '');
+    }
+  }
+
+  function cacheTilesWithSw(urls, onProgress) {
+    return new Promise((resolve, reject) => {
+      if (!('serviceWorker' in navigator)) { reject(new Error('sem service worker')); return; }
+      navigator.serviceWorker.ready.then((reg) => {
+        const sw = navigator.serviceWorker.controller || reg.active;
+        if (!sw) { reject(new Error('sem service worker')); return; }
+        const channel = new MessageChannel();
+        const timer = setTimeout(() => {
+          channel.port1.onmessage = null;
+          reject(new Error('sem resposta do service worker'));
+        }, 10000);
+        channel.port1.onmessage = (event) => {
+          clearTimeout(timer);
+          const msg = event.data || {};
+          if (msg.type === 'progress') onProgress(msg);
+          else if (msg.type === 'done') { channel.port1.onmessage = null; resolve(msg); }
+        };
+        sw.postMessage({ type: 'cache-tiles', urls: urls }, [channel.port2]);
+      }).catch(reject);
+    });
+  }
+
+  async function startOfflineDownload() {
+    if (offline.busy) return;
+    if (navigator.onLine === false) {
+      offline.status = 'Sem internet agora. Conecte-se para baixar os mapas.';
+      offline.cls = 'err';
+      applyOfflineUi();
+      return;
+    }
+    if (!('serviceWorker' in navigator)) {
+      offline.status = 'Este navegador não guarda os mapas para uso offline.';
+      offline.cls = 'err';
+      applyOfflineUi();
+      return;
+    }
+    const urls = offlineTileUrls();
+    if (!urls.length) {
+      offline.status = 'Nenhuma parada com localização ainda. Busque o endereço das paradas primeiro.';
+      offline.cls = 'err';
+      applyOfflineUi();
+      return;
+    }
+    if (urls.length > OFFLINE_MAX_TILES) {
+      offline.status = 'O roteiro tem imagens demais para baixar de uma vez (' + urls.length + ').';
+      offline.cls = 'err';
+      applyOfflineUi();
+      return;
+    }
+    offline = { busy: true, done: 0, total: urls.length, saved: 0, failed: 0, status: '', cls: '' };
+    applyOfflineUi();
+    toast('📥 Baixando os mapas. Pode continuar usando o app.');
+    try {
+      const res = await cacheTilesWithSw(urls, (msg) => {
+        offline.done = msg.done || 0;
+        offline.total = msg.total || urls.length;
+        offline.saved = msg.saved || 0;
+        offline.failed = msg.failed || 0;
+        applyOfflineUi();
+      });
+      offline.busy = false;
+      const saved = res.saved || 0;
+      const failed = res.failed || 0;
+      if (failed) {
+        offline.status = 'Mapas salvos: ' + saved + ' imagens. ' + failed + ' falharam. Toque de novo para completar.';
+        offline.cls = 'err';
+        toast('📥 ' + failed + ' imagens do mapa falharam');
+      } else {
+        offline.status = 'Mapas salvos: ' + saved + ' imagens. Já abrem sem internet.';
+        offline.cls = 'ok';
+        toast('🗺️ Mapas salvos para uso offline');
+      }
+    } catch (err) {
+      offline.busy = false;
+      offline.status = 'Não consegui salvar os mapas agora. Atualize o app e tente de novo.';
+      offline.cls = 'err';
+      toast('📥 Não consegui salvar os mapas');
+    }
+    applyOfflineUi();
+  }
+
+  /* ---------- Minha localização (GPS do celular) ---------- */
+  // Funciona sem internet: o GPS do celular não depende da operadora.
+  let lastUserLoc = null;
+
+  function userLocIcon() {
+    return L.divIcon({
+      className: 'user-loc-wrap',
+      html: '<span class="user-loc-dot" aria-hidden="true"></span>',
+      iconSize: [18, 18],
+      iconAnchor: [9, 9],
+      popupAnchor: [0, -10]
+    });
+  }
+
+  function addLocateControl(map) {
+    if (typeof L === 'undefined' || typeof L.Control !== 'function') return;
+    const wrap = document.createElement('div');
+    wrap.className = 'leaflet-bar locate-ctl';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'locate-btn';
+    btn.textContent = '📍';
+    btn.title = 'Mostrar minha localização';
+    btn.setAttribute('aria-label', 'Mostrar minha localização no mapa');
+    wrap.appendChild(btn);
+    const ctl = new L.Control({ position: 'topright' });
+    ctl.onAdd = () => wrap;
+    ctl.addTo(map);
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      locateOnMap(map, btn);
+    });
+  }
+
+  function drawUserLocation(map, loc) {
+    try {
+      if (map._userMarker) map.removeLayer(map._userMarker);
+      if (map._userCircle) map.removeLayer(map._userCircle);
+      map._userCircle = L.circle([loc.lat, loc.lng], {
+        radius: loc.acc,
+        color: '#2563eb',
+        weight: 1,
+        fillColor: '#2563eb',
+        fillOpacity: .12,
+        interactive: false
+      }).addTo(map);
+      map._userMarker = L.marker([loc.lat, loc.lng], {
+        icon: userLocIcon(),
+        title: 'Minha localização',
+        zIndexOffset: 1000
+      }).addTo(map);
+      map._userMarker.bindPopup('<div class="trip-popup"><strong>📍 Você está aqui</strong>' +
+        (loc.acc > 0 ? '<small>Precisão de cerca de ' + Math.round(loc.acc) + ' m</small>' : '') + '</div>');
+    } catch (e) { /* ignora */ }
+  }
+
+  function locateOnMap(map, btn) {
+    if (!map) return;
+    if (!navigator.geolocation || typeof navigator.geolocation.getCurrentPosition !== 'function') {
+      toast('📍 Este aparelho não deixa o app usar o GPS.');
+      return;
+    }
+    if (map._locating) return;
+    map._locating = true;
+    if (btn) { btn.classList.add('is-busy'); btn.disabled = true; }
+    const done = () => {
+      map._locating = false;
+      if (btn) { btn.classList.remove('is-busy'); btn.disabled = false; }
+    };
+    toast('📡 Buscando sua localização pelo GPS...');
+    const onPos = (pos) => {
+      done();
+      const lat = Number(pos.coords.latitude);
+      const lng = Number(pos.coords.longitude);
+      const acc = Math.max(0, Number(pos.coords.accuracy) || 0);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      lastUserLoc = { lat: lat, lng: lng, acc: acc };
+      drawUserLocation(map, lastUserLoc);
+      try { map.setView([lat, lng], Math.max(map.getZoom() || 16, 16)); } catch (e) { /* ignora */ }
+      toast('📍 Você está aqui' + (acc > 0 ? ' (precisão de cerca de ' + Math.round(acc) + ' m)' : ''));
+    };
+    const onErr = (err) => {
+      done();
+      let msg = 'Não consegui pegar sua localização agora. Tente de novo.';
+      if (err && err.code === 1) msg = 'Permissão de localização negada. Libere a localização para o app nas configurações do navegador.';
+      else if (err && err.code === 2) msg = 'Sem sinal de GPS agora. Tente perto de uma janela ou ao ar livre.';
+      else if (err && err.code === 3) msg = 'O GPS demorou para responder. Tente de novo.';
+      toast('📍 ' + msg);
+    };
+    try {
+      navigator.geolocation.getCurrentPosition(onPos, onErr, { enableHighAccuracy: true, timeout: 25000, maximumAge: 30000 });
+    } catch (e) {
+      done();
+      toast('📍 Não consegui pegar sua localização agora. Tente de novo.');
+    }
   }
 
   /* ---------- Diário do dia ---------- */
@@ -1543,7 +2370,9 @@
       if (nq) bits.push('“' + esc(q) + '”');
       info = '<p class="search-info">🔎 ' + shown + (shown === 1 ? ' parada' : ' paradas') + ' · ' + bits.join(' · ') + '</p>';
     }
+    revokePhotoUrls('day');
     wrap.innerHTML = info + (html || '<p class="empty">Nenhuma parada encontrada.</p>');
+    loadPhotoThumbs(wrap, 'day');
     updateScrollEffects();
     setTimeout(() => initMaps(mapSpecs), 0);
     loadWeather(trip);
@@ -1569,6 +2398,7 @@
         stopLinksHtml(stop) +
         (stop.note ? '<p class="stop-note">' + esc(stop.note) + '</p>' : '') +
         attachmentsHtml(stop.id) +
+        stopPhotosHtml(stop.id) +
       '</div>' +
       '<div class="stop-actions">' +
         '<a class="icon-btn icon-go" href="' + esc(directionsUrl(trip, stop)) + '" target="_blank" rel="noopener" title="Ir até aqui a partir de onde você está" aria-label="Ir até aqui">🧭</a>' +
@@ -1902,6 +2732,11 @@
     if (btnAttach) btnAttach.hidden = !stopId;
     if (hintNew) hintNew.hidden = !!stopId;
     renderStopFiles();
+    const photoBtns = document.getElementById('stop-photo-buttons');
+    const photoHint = document.getElementById('photos-new-hint');
+    if (photoBtns) photoBtns.hidden = !stopId;
+    if (photoHint) photoHint.hidden = !!stopId;
+    renderStopPhotos();
 
     $('#stop-dialog').showModal();
     resetGeoForDialog(info.trip.title, editingStop);
@@ -1915,6 +2750,11 @@
     const btn = e.target.closest('[data-act]');
     if (btn) {
       const act = btn.dataset.act;
+
+      if (act === 'offline-maps') {
+        startOfflineDownload();
+        return;
+      }
 
       if (act === 'list-toggle') {
         const trip = activeTrip();
@@ -2207,6 +3047,7 @@
     const wrap = $('#geo-map-wrap');
     if (wrap) wrap.hidden = true;
     setGeoStatus('');
+    revokePhotoUrls('dialog');
   });
 
   $('#stop-form').addEventListener('submit', (e) => {
@@ -2808,6 +3649,7 @@
       sync.lastSyncAt = Date.now();
       saveSyncConfig();
       setSyncStatus('synced');
+      syncPhotos();
     } catch (err) {
       setSyncStatus(navigator.onLine === false ? 'offline' : 'error');
     } finally {
@@ -2951,6 +3793,7 @@
         '<div class="sync-info">' +
           '<div class="sync-info-row"><span>Último envio à nuvem</span><strong>' + docInfo + '</strong></div>' +
           '<div class="sync-info-row"><span>Última novidade recebida</span><strong>' + remoteInfo + '</strong></div>' +
+          '<div class="sync-info-row"><span>Fotos</span><strong id="photo-sync-info">' + esc(photoSyncText()) + '</strong></div>' +
         '</div>' +
         '<label class="sync-device">Nome deste aparelho' +
           '<input id="sync-device-name" type="text" maxlength="40" autocomplete="off" value="' + esc(device ? device.name : '') + '" placeholder="Ex.: Celular">' +
@@ -2967,6 +3810,7 @@
       renderSyncQr($('#sync-qr'));
     }
     updateSyncMsg();
+    updatePhotoSyncUi();
   }
 
   function initSyncUi() {
@@ -2997,6 +3841,7 @@
       } else if (action === 'now') {
         await syncNow({ silent: false });
         renderSyncDialog();
+        syncPhotos();
         toast(sync.status === 'synced' ? 'Sincronizado ✓' : 'Vou tentar de novo em instantes');
       } else if (action === 'off') {
         if (window.confirm('Desativar a sincronização neste aparelho? O roteiro continua salvo aqui.')) disableSync();
@@ -3254,9 +4099,34 @@
     });
   }
 
+  function bindPhotoInput(btnId, inputId) {
+    const btn = document.getElementById(btnId);
+    const input = document.getElementById(inputId);
+    if (!btn || !input) return;
+    btn.addEventListener('click', () => input.click());
+    input.addEventListener('change', async () => {
+      const owner = stopFilesOwner;
+      const files = Array.from(input.files || []);
+      input.value = '';
+      if (!owner || !files.length) return;
+      const added = await addPhotos(owner, files);
+      if (added) {
+        renderStopPhotos();
+        renderDays();
+        if (isTimelineOpen()) refreshTimeline();
+      }
+    });
+  }
+
   function initFilesUi() {
     bindFileInput('btn-attach', 'stop-file-input', () => stopFilesOwner);
     bindFileInput('btn-diary-photo', 'diary-file-input', () => diaryOwner, () => renderDiaryFiles());
+    bindPhotoInput('btn-camera', 'stop-camera-input');
+    bindPhotoInput('btn-gallery', 'stop-gallery-input');
+    const tlBtn = document.getElementById('btn-timeline');
+    if (tlBtn) tlBtn.addEventListener('click', openTimeline);
+    const tlDlg = document.getElementById('timeline-dialog');
+    if (tlDlg) tlDlg.addEventListener('close', () => revokePhotoUrls('timeline'));
     const diaryForm = document.getElementById('diary-form');
     if (diaryForm) {
       diaryForm.addEventListener('submit', (e) => {
@@ -3278,7 +4148,9 @@
       const open = e.target.closest('[data-open-file]');
       if (open) { e.preventDefault(); openFile(open.dataset.openFile); return; }
       const del = e.target.closest('[data-del-file]');
-      if (del) { e.preventDefault(); removeFile(del.dataset.delFile); }
+      if (del) { e.preventDefault(); removeFile(del.dataset.delFile); return; }
+      const delPhoto = e.target.closest('[data-del-photo]');
+      if (delPhoto) { e.preventDefault(); removePhoto(delPhoto.dataset.delPhoto); }
     });
     const dlg = document.getElementById('file-dialog');
     if (dlg) {
